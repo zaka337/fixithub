@@ -1,0 +1,60 @@
+/* FixItHub design tokens. Every colour, size, radius and timing used elsewhere comes from here. */
+:root {
+    /* brand */
+    --fx-canvas: #F5F4EF;
+    --fx-surface: #FFFFFF;
+    --fx-surface-sunk: #EFEEE7;
+    --fx-ink: #172522;
+    --fx-ink-soft: #78827D;
+    --fx-ink-faint: #A4ACA7;
+    --fx-forest: #142D2A;
+    --fx-forest-2: #1C3A36;
+    --fx-forest-3: #264A45;
+    --fx-accent: #E87545;
+    --fx-accent-hover: #D5632F;
+    --fx-accent-active: #BF5526;
+    --fx-accent-soft: #FCE9DF;
+    --fx-sage: #A7B9A5;
+    --fx-sage-soft: #E6ECE4;
+    --fx-line: #E5E5DD;
+    --fx-line-strong: #D3D3C8;
+
+    /* status */
+    --fx-success: #32856B;
+    --fx-success-soft: #DDEEE7;
+    --fx-warning: #D69A38;
+    --fx-warning-soft: #FAEFD7;
+    --fx-danger: #D85D58;
+    --fx-danger-soft: #FAE3E1;
+    --fx-info: #3E6C8C;
+    --fx-info-soft: #E0EBF3;
+    --fx-disabled: #C9CCC6;
+
+    /* state helpers */
+    --fx-focus: 0 0 0 3px rgba(232, 117, 69, .28);
+    --fx-focus-line: #E87545;
+
+    /* spacing: 4px base */
+    --sp-1: .25rem; --sp-2: .5rem; --sp-3: .75rem; --sp-4: 1rem; --sp-5: 1.5rem; --sp-6: 2rem; --sp-7: 3rem; --sp-8: 4rem;
+
+    /* shape */
+    --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+
+    /* elevation: used sparingly */
+    --shadow-1: 0 1px 2px rgba(20, 45, 42, .05);
+    --shadow-2: 0 6px 20px -8px rgba(20, 45, 42, .18);
+    --shadow-3: 0 24px 60px -20px rgba(20, 45, 42, .35);
+
+    /* type */
+    --font: "Manrope", "Plus Jakarta Sans", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --fs-xs: .72rem; --fs-sm: .82rem; --fs-md: .92rem; --fs-lg: 1.05rem; --fs-xl: 1.35rem; --fs-2xl: 1.9rem; --fs-3xl: 2.6rem;
+
+    /* motion */
+    --ease: cubic-bezier(.22, .8, .24, 1);
+    --t-fast: .14s; --t-med: .24s; --t-slow: .42s;
+
+    /* layout */
+    --sidebar-w: 264px;
+    --topbar-h: 68px;
+    --content-max: 1240px;
+}

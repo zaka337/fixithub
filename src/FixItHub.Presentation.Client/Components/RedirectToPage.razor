@@ -1,0 +1,8 @@
+@inject NavigationManager Nav
+
+@code {
+    /// <summary>The page to open, relative to the app root (for example "unauthorized").</summary>
+    [Parameter, EditorRequired] public string Target { get; set; } = "";
+
+    protected override void OnInitialized() => Nav.NavigateTo(Target, replace: true);
+}

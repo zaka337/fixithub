@@ -1,0 +1,84 @@
+@page "/login"
+@layout AuthLayout
+@inject IAuthApiClient Auth
+@inject NavigationManager Nav
+
+<PageTitle>Log in - FixItHub</PageTitle>
+
+<div class="auth-card">
+    <BrandMark Href="login" />
+    <p class="eyebrow mb-2">Welcome back</p>
+    <h1>Log in</h1>
+    <p class="lead-muted">Maintenance requests, assignments and work updates in one place.</p>
+
+    <AlertBox Message="@error" Type="danger" />
+
+    <form @onsubmit="SubmitAsync">
+        <div class="field">
+            <label class="form-label" for="login-email">Email</label>
+            <input id="login-email" type="email" class="form-control" placeholder="you@example.com" @bind="email" autocomplete="username" />
+        </div>
+        <div class="field">
+            <label class="form-label" for="login-password">Password</label>
+            <div class="pw-wrap">
+                <input id="login-password" type="@(showPassword ? "text" : "password")" class="form-control" @bind="password" autocomplete="current-password" />
+                <button type="button" class="pw-toggle" aria-label="@(showPassword ? "Hide password" : "Show password")" @onclick="() => showPassword = !showPassword"><Icon Name="@(showPassword ? "eye-off" : "eye")" Size="18" /></button>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary w-100" id="login-submit" disabled="@busy">
+            @if (busy) { <Icon Name="sync" Size="16" Class="spin" /> }
+            @(busy ? "Signing in..." : "Log in")
+        </button>
+    </form>
+
+    <p class="auth-alt">New resident? <a href="register">Create an account</a></p>
+    <p class="auth-note"><Icon Name="shield" Size="15" />Logging in needs a connection to the API.</p>
+</div>
+
+@code {
+    [SupplyParameterFromQuery(Name = "returnUrl")] public string? ReturnUrl { get; set; }
+
+    private string email = "";
+    private string password = "";
+    private string? error;
+    private bool busy;
+    private bool showPassword;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Auth.HasStoredSessionAsync())
+        {
+            Nav.NavigateTo("dashboard", replace: true); // already signed in (for example after restarting the app)
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy) return; // no repeated clicks while a call is running
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            error = "Enter your email and password.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            var result = await Auth.LoginAsync(email.Trim(), password);
+            if (result.IsSuccess)
+            {
+                // Only local paths are followed, so a crafted link cannot send the user elsewhere.
+                var target = ReturnUrl is { } url && url.StartsWith('/') && !url.StartsWith("//") ? url.TrimStart('/') : "dashboard";
+                Nav.NavigateTo(target, replace: true);
+                return;
+            }
+
+            error = result.IsConnectionFailure ? "Login needs the API. " + result.Message : $"{result.StatusCode}: {result.Message}";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -1,0 +1,57 @@
+@page "/activity"
+@attribute [Authorize]
+@implements IDisposable
+@inject IOperationLog Log
+@inject IOfflineSwitch OfflineSwitch
+@inject IConnectivityService Connectivity
+@inject ClientEnvironment Environment
+
+<PageTitle>Activity - FixItHub</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Activity and data source</h1>
+        <p class="lead-muted">Every request read is timed and logged by a decorator. Use the switch to work offline and watch the source change without changing any page.</p>
+    </div>
+</div>
+
+<div class="panel mb-3">
+    <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" id="offline-switch" checked="@OfflineSwitch.ForceOffline" @onchange="Toggle" />
+        <label class="form-check-label" for="offline-switch">Work offline (demonstration switch)</label>
+    </div>
+    <p class="mb-0 small text-muted">Network: @Connectivity.DescribeNetwork(). Environment: <strong>@Environment.Name</strong>, API <code>@Environment.ApiBaseUrl</code>, client cache lifetime @Environment.ReadCacheSeconds s.</p>
+</div>
+
+<div class="panel panel-flush">
+    <table class="table" id="activity-table">
+        <thead><tr><th>Time</th><th>Operation</th><th>Source</th><th>Outcome</th><th class="text-end">ms</th><th>Detail</th></tr></thead>
+        <tbody>
+            @foreach (var entry in Log.Entries.Reverse())
+            {
+                <tr>
+                    <td>@entry.TimestampUtc.ToLocalTime().ToString("HH:mm:ss")</td>
+                    <td>@entry.Operation</td>
+                    <td>@entry.Source</td>
+                    <td>@entry.Outcome</td>
+                    <td class="text-end">@entry.ElapsedMilliseconds</td>
+                    <td>@entry.Detail</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Log.Entries.Count == 0)
+    {
+        <p class="p-3 mb-0 text-muted">No reads yet. Open My requests or a request, then come back.</p>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Log.Changed += OnChanged;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Toggle(ChangeEventArgs e) => OfflineSwitch.ForceOffline = e.Value is true;
+
+    public void Dispose() => Log.Changed -= OnChanged;
+}

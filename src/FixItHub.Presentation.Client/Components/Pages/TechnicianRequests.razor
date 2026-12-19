@@ -1,0 +1,16 @@
+@page "/technician/requests"
+@attribute [Authorize(Roles = "Technician")]
+@inject NavigationManager Nav
+
+<PageTitle>My jobs - FixItHub</PageTitle>
+
+<h1>My jobs</h1>
+<p class="lead-muted">Only the requests assigned to you are listed. You can still add a note to a saved InProgress job while offline.</p>
+
+<RequestListPanel Query="query" ShowResident="true" LoadingText="Loading your jobs..." EmptyText="No requests are assigned to you." OnOpen="Open" />
+
+@code {
+    private readonly RequestQuery query = new();
+
+    private void Open(Guid id) => Nav.NavigateTo($"technician/requests/{id}");
+}

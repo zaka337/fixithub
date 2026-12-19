@@ -1,0 +1,125 @@
+@page "/sync"
+@attribute [Authorize]
+@implements IDisposable
+@inject ISyncQueue Queue
+@inject SyncStatusState SyncState
+@inject IConnectivityService Connectivity
+
+<PageTitle>Sync - FixItHub</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Synchronization</h1>
+        <p class="lead-muted">Only YOUR pending items are shown and sent. Nothing is uploaded in the background: press Sync Now.</p>
+    </div>
+    <button class="btn btn-primary" id="sync-page-now" disabled="@syncing" @onclick="SyncAsync"><Icon Name="sync" Size="16" Class="@(syncing ? "spin" : null)" />@(syncing ? "Syncing..." : "Sync now")</button>
+</div>
+
+<AlertBox Message="@message" Type="@messageType" />
+
+<div class="stat-grid stagger">
+    <div class="stat" data-s="Pending"><div class="stat-label">Pending</div><div class="stat-value">@Count(SyncStatus.Pending)</div></div>
+    <div class="stat" data-s="Completed"><div class="stat-label">Synced</div><div class="stat-value">@Count(SyncStatus.Synced)</div></div>
+    <div class="stat" data-s="Cancelled"><div class="stat-label">Failed</div><div class="stat-value">@Count(SyncStatus.Failed)</div></div>
+    <div class="stat" data-s="Submitted"><div class="stat-label">Conflicts</div><div class="stat-value">@Count(SyncStatus.Conflict)</div></div>
+</div>
+
+<div class="panel sync-summary">
+    <SyncStatusBadge PendingCount="SyncState.Pending" LastSyncedUtc="SyncState.LastSyncedUtc" IsOnline="Connectivity.HasNetworkAccess && SyncState.ApiReachable" IsSyncing="syncing" OnSyncNow="SyncAsync" />
+</div>
+
+<LoadingSpinner IsLoading="loading" Text="Loading the queue...">
+    @if (items.Count == 0)
+    {
+        <EmptyState id="empty-state" IconName="check-circle" Title="Nothing is waiting" Message="Drafts and work notes you save offline appear here until the server confirms them." />
+    }
+    else
+    {
+        <div class="panel panel-flush">
+            <table class="table" id="sync-table">
+                <thead><tr><th>Item</th><th>Saved</th><th>Status</th><th>Retries</th><th>Message</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var item in items)
+                    {
+                        <tr>
+                            <td>@item.Summary</td>
+                            <td class="tabular">@item.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                            <td><span class="pill @PillClass(item.Status)">@item.Status</span></td>
+                            <td class="tabular">@item.RetryCount</td>
+                            <td class="small">@(item.LastError ?? (item.Status == SyncStatus.Synced ? "Confirmed by the server." : ""))</td>
+                            <td class="text-end">
+                                @if (item.Status is SyncStatus.Conflict or SyncStatus.Failed or SyncStatus.Synced)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => DiscardAsync(item.OperationId)">Remove</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="queue-legend"><span><strong>Pending</strong> is saved on this device only.</span><span><strong>Synced</strong> is confirmed by the server.</span><span><strong>Conflict</strong> means the server data changed while you were offline (for example the request was completed or reassigned). Your text is kept here for review; it was not applied.</span></p>
+    }
+</LoadingSpinner>
+
+@code {
+    private IReadOnlyList<SyncItemDto> items = [];
+    private bool loading = true, syncing;
+    private string? message;
+    private string messageType = "info";
+
+    private int Count(SyncStatus status) => items.Count(i => i.Status == status);
+
+    protected override async Task OnInitializedAsync()
+    {
+        SyncState.Changed += OnSyncChanged;
+        await LoadAsync();
+    }
+
+    // Sync Now in the top bar changes the queue too: reload the list so the page never shows a stale status.
+    private void OnSyncChanged() => InvokeAsync(async () =>
+    {
+        items = await Queue.GetItemsAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => SyncState.Changed -= OnSyncChanged;
+
+    private async Task LoadAsync()
+    {
+        items = await Queue.GetItemsAsync();
+        await SyncState.RefreshAsync();
+        loading = false;
+    }
+
+    private async Task SyncAsync()
+    {
+        if (syncing) return;
+        syncing = true;
+        try
+        {
+            var summary = await SyncState.SyncNowAsync();
+            message = summary.Message;
+            messageType = summary.Conflicts > 0 || summary.Failed > 0 ? "warning" : summary.Synced > 0 ? "success" : "info";
+            await LoadAsync();
+        }
+        finally
+        {
+            syncing = false;
+        }
+    }
+
+    private async Task DiscardAsync(Guid id)
+    {
+        await Queue.DiscardAsync(id);
+        await LoadAsync();
+    }
+
+    private static string PillClass(SyncStatus status) => status switch
+    {
+        SyncStatus.Synced => "synced-pill",
+        SyncStatus.Conflict => "conflict-pill",
+        SyncStatus.Failed => "conflict-pill",
+        _ => "pending-pill",
+    };
+}

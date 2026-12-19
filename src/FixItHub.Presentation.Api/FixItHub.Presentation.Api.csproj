@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Presentation.Api: Minimal API endpoints, authentication/authorization setup and the composition root (Program.cs). -->
+  <PropertyGroup>
+    <UserSecretsId>fixithub-api-5b0c7a42-9d1e-4f6a-8c33-1e2f7a9d6b10</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\FixItHub.Application\FixItHub.Application.csproj" />
+    <ProjectReference Include="..\FixItHub.Infrastructure\FixItHub.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>

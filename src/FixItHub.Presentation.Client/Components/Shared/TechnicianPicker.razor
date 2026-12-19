@@ -1,0 +1,36 @@
+@* Lists the technicians who may take a request (available AND with the right skill); the parent receives the chosen id. *@
+@if (Options.Count == 0)
+{
+    <EmptyState id="picker-empty" IconName="users" Title="No technician can take this request"
+                Message="Nobody is available with the skill this category needs. Open Technicians to mark someone available or add the skill, then try again." />
+}
+else
+{
+    @foreach (var option in Options)
+    {
+        <div class="picker-item @(option.Id == Selected ? "selected" : "")" @onclick="() => Choose(option.Id)">
+            <span class="avatar">@Initials(option.DisplayName)</span>
+            <span>
+                <div class="p-name">@option.DisplayName</div>
+                <div class="p-meta"><Icon Name="phone" Size="13" /> @option.PhoneNumber | Available</div>
+            </span>
+            <span class="tick"><Icon Name="check-circle" Size="20" /></span>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public IReadOnlyList<TechnicianOptionDto> Options { get; set; } = [];
+
+    [Parameter] public Guid? Selected { get; set; }
+
+    [Parameter] public EventCallback<Guid> OnSelected { get; set; }
+
+    private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    private async Task Choose(Guid id)
+    {
+        Selected = id;
+        await OnSelected.InvokeAsync(id);
+    }
+}

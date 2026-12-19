@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="FixItHub.Presentation.Client.DiagnosticsPage"
+             Title="About and Diagnostics"
+             BackgroundColor="{OnPlatform WinUI='#EEF3F8', Default='#FFFFFF'}">
+
+    <!-- Platform-specific styling: a different background, padding, font size and corner radius per platform. -->
+    <ScrollView>
+        <VerticalStackLayout Padding="{OnPlatform WinUI='32', Android='16', iOS='20', MacCatalyst='28'}" Spacing="14">
+            <Label Text="FixItHub" FontSize="{OnPlatform WinUI='34', Default='26'}" FontAttributes="Bold" TextColor="#0F4C81" />
+            <Label Text="Native MAUI page: About and Diagnostics" FontSize="16" TextColor="#4A5568" />
+            <Border Stroke="#C8D3E0" StrokeThickness="1" Padding="16" BackgroundColor="White"
+                    StrokeShape="{OnPlatform WinUI='RoundRectangle 6', Default='RoundRectangle 18'}">
+                <VerticalStackLayout Spacing="8">
+                    <Label x:Name="VersionLabel" FontSize="15" />
+                    <Label x:Name="PlatformLabel" FontSize="15" />
+                    <Label x:Name="NetworkLabel" FontSize="15" />
+                    <Label x:Name="StylingLabel" FontSize="13" TextColor="#4A5568" />
+                </VerticalStackLayout>
+            </Border>
+            <Button Text="Back to the app" Clicked="OnBackClicked" BackgroundColor="#0F4C81" TextColor="White"
+                    CornerRadius="{OnPlatform WinUI='4', Default='22'}" HorizontalOptions="Start" Padding="22,10" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -1,0 +1,19 @@
+@* Shows a success, warning or error message. Message and Type are parameters. *@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="alert alert-@BootstrapType notice" role="@(Type == "danger" ? "alert" : "status")">
+        <Icon Name="@IconName" Size="18" /><span>@Message</span>
+    </div>
+}
+
+@code {
+    /// <summary>The text to show. Nothing is rendered when it is empty.</summary>
+    [Parameter] public string? Message { get; set; }
+
+    /// <summary>"success", "warning", "danger" or "info".</summary>
+    [Parameter] public string Type { get; set; } = "info";
+
+    private string BootstrapType => Type is "success" or "warning" or "danger" or "info" ? Type : "info";
+
+    private string IconName => BootstrapType switch { "success" => "check-circle", "danger" => "alert", "warning" => "alert", _ => "info" };
+}

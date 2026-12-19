@@ -1,0 +1,9 @@
+@* The FixItHub logo lock-up: an accent tile with a wrench, and the wordmark. *@
+<a class="brand-lockup" href="@Href">
+    <span class="brand-mark"><Icon Name="wrench" Size="19" Class="text-white" /></span>
+    <span>Fix<b>It</b>Hub</span>
+</a>
+
+@code {
+    [Parameter] public string Href { get; set; } = "dashboard";
+}

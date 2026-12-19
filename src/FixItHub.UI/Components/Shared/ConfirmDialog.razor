@@ -1,0 +1,26 @@
+@* A modal question with Confirm / Cancel. The parent decides what happens through the two callbacks. *@
+@if (Visible)
+{
+    <div class="dialog-backdrop" @onclick="OnCancelled">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title" @onclick:stopPropagation>
+            <h4 id="dlg-title">@Title</h4>
+            <p>@Message</p>
+            <div class="d-flex gap-2 justify-content-end">
+                <button class="btn btn-outline-secondary" id="confirm-no" @onclick="OnCancelled">Cancel</button>
+                <button class="btn btn-danger" id="confirm-yes" @onclick="OnConfirmed">Yes, continue</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+
+    [Parameter] public string Title { get; set; } = "Are you sure?";
+
+    [Parameter] public string Message { get; set; } = "";
+
+    [Parameter] public EventCallback OnConfirmed { get; set; }
+
+    [Parameter] public EventCallback OnCancelled { get; set; }
+}

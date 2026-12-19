@@ -1,0 +1,37 @@
+@inject INativeNavigator Native
+
+@* The menu depends on the role. This only changes what is SHOWN: the API refuses anything the role may not do. *@
+<nav aria-label="Main">
+    <div class="nav-heading">Workspace</div>
+    <NavLink href="dashboard"><Icon Name="dashboard" />Dashboard</NavLink>
+
+    <AuthorizeView Roles="Resident">
+        <NavLink href="resident/requests" Match="NavLinkMatch.All"><Icon Name="requests" />My requests</NavLink>
+        <NavLink href="resident/requests/new"><Icon Name="plus" />New request</NavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="Technician">
+        <NavLink href="technician/requests" Match="NavLinkMatch.Prefix"><Icon Name="wrench" />My jobs</NavLink>
+    </AuthorizeView>
+
+    <AuthorizeView Roles="Coordinator">
+        <NavLink href="coordinator/requests"><Icon Name="requests" />All requests</NavLink>
+        <div class="nav-heading">Manage</div>
+        <NavLink href="coordinator/categories"><Icon Name="folder" />Categories</NavLink>
+        <NavLink href="coordinator/technicians"><Icon Name="users" />Technicians</NavLink>
+        <NavLink href="coordinator/reports"><Icon Name="chart" />Reports</NavLink>
+    </AuthorizeView>
+
+    <div class="nav-heading">Assistant</div>
+    <NavLink href="assistant"><Icon Name="info" />FixItHub Assistant</NavLink>
+
+    <div class="nav-heading">System</div>
+    <NavLink href="activity"><Icon Name="chart" />Activity</NavLink>
+    <NavLink href="sync"><Icon Name="sync" />Synchronization</NavLink>
+    <a href="#" id="open-diagnostics" @onclick="OpenDiagnosticsAsync" @onclick:preventDefault><Icon Name="info" />About / Diagnostics</a>
+</nav>
+
+@code {
+    // Opens a NATIVE MAUI page; its Back button returns to this hybrid view.
+    private Task OpenDiagnosticsAsync() => Native.OpenDiagnosticsAsync();
+}

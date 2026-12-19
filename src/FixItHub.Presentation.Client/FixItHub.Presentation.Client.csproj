@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+    <PropertyGroup>
+        <TargetFrameworks>net10.0-windows10.0.19041.0;net10.0-android</TargetFrameworks>
+        <!-- Windows and Android release builds. iOS/Mac Catalyst need a Mac and are not built. -->
+        <OutputType>Exe</OutputType>
+        <RootNamespace>FixItHub.Presentation.Client</RootNamespace>
+        <UseMaui>true</UseMaui>
+        <SingleProject>true</SingleProject>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <EnableDefaultCssItems>false</EnableDefaultCssItems>
+        <Nullable>enable</Nullable>
+        <!-- The MAUI workload pins its own package versions, so this project opts out of central package management. -->
+        <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+        <MauiXamlInflator>SourceGen</MauiXamlInflator>
+        <ApplicationTitle>FixItHub</ApplicationTitle>
+        <ApplicationId>com.companyname.fixithub</ApplicationId>
+        <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+        <ApplicationVersion>1</ApplicationVersion>
+        <WindowsPackageType>None</WindowsPackageType>
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+        <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+        <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+        <AndroidSdkDirectory Condition="Exists('D:\Android\sdk')">D:\Android\sdk</AndroidSdkDirectory>
+        <AndroidPackageFormat>apk</AndroidPackageFormat>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0F4C81" />
+        <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0F4C81" BaseSize="128,128" />
+        <MauiImage Include="Resources\Images\*" />
+        <MauiImage Update="Resources\Images\dotnet_bot.svg" BaseSize="168,208" />
+        <MauiFont Include="Resources\Fonts\*" />
+        <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The client sees the Application layer (DTOs, interfaces), the Domain enums and the CLIENT-side infrastructure (HTTP + local SQLite). It never references the server Infrastructure or the SQL Server database. -->
+        <ProjectReference Include="..\FixItHub.Application\FixItHub.Application.csproj" />
+        <ProjectReference Include="..\FixItHub.Infrastructure.Client\FixItHub.Infrastructure.Client.csproj" />
+        <ProjectReference Include="..\FixItHub.UI\FixItHub.UI.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- Client environment settings (Local, Docker, Azure): one embedded file per environment. -->
+        <EmbeddedResource Include="Config\clientsettings.*.json" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.16" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+    </ItemGroup>
+
+</Project>

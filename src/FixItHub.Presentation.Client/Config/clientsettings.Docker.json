@@ -1,0 +1,5 @@
+{
+  "apiBaseUrl": "https://localhost:8443/",
+  "androidApiBaseUrl": "https://10.0.2.2:8443/",
+  "readCacheSeconds": 120
+}

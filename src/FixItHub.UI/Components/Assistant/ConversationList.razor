@@ -1,0 +1,49 @@
+@* The signed-in user's conversations: open one, start a new one, delete one (after a confirmation). Everything is passed up as EventCallbacks. *@
+<div class="conversation-list" id="conversation-list">
+    <button class="btn btn-primary w-100 mb-2" id="new-conversation" @onclick="() => OnCreate.InvokeAsync()">New conversation</button>
+
+    @if (Conversations.Count == 0)
+    {
+        <p class="text-muted small" id="no-conversations">No conversations yet.</p>
+    }
+
+    <ul class="list-unstyled">
+        @foreach (var conversation in Conversations)
+        {
+            <li class="conversation-item @(conversation.Id == SelectedId ? "active" : "")" data-conversation-id="@conversation.Id">
+                <button type="button" class="conversation-open" @onclick="() => OnSelect.InvokeAsync(conversation.Id)">
+                    <span class="title">@conversation.Title</span>
+                    <small class="text-muted">@conversation.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</small>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger conversation-delete" aria-label="Delete @conversation.Title" @onclick="() => pendingDelete = conversation">Delete</button>
+            </li>
+        }
+    </ul>
+
+    <ConfirmDialog Visible="pendingDelete is not null" Title="Delete this conversation?" Message="@($"\"{pendingDelete?.Title}\" and its messages will be removed.")"
+                   OnConfirmed="ConfirmDeleteAsync" OnCancelled="() => pendingDelete = null" />
+</div>
+
+@code {
+    private ConversationDto? pendingDelete;
+
+    [Parameter, EditorRequired] public IReadOnlyList<ConversationDto> Conversations { get; set; } = [];
+
+    [Parameter] public Guid? SelectedId { get; set; }
+
+    [Parameter] public EventCallback<Guid> OnSelect { get; set; }
+
+    [Parameter] public EventCallback OnCreate { get; set; }
+
+    [Parameter] public EventCallback<Guid> OnDelete { get; set; }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        var id = pendingDelete?.Id;
+        pendingDelete = null;
+        if (id is { } value)
+        {
+            await OnDelete.InvokeAsync(value);
+        }
+    }
+}

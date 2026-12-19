@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FixItHub.Domain/FixItHub.Domain.csproj" />
+    <Project Path="src/FixItHub.Application/FixItHub.Application.csproj" />
+    <Project Path="src/FixItHub.Infrastructure/FixItHub.Infrastructure.csproj" />
+    <Project Path="src/FixItHub.Infrastructure.Client/FixItHub.Infrastructure.Client.csproj" />
+    <Project Path="src/FixItHub.Presentation.Api/FixItHub.Presentation.Api.csproj" />
+    <Project Path="src/FixItHub.Presentation.Client/FixItHub.Presentation.Client.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FixItHub.Tests/FixItHub.Tests.csproj" />
+  </Folder>
+</Solution>

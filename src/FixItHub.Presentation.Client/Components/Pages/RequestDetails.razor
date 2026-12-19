@@ -1,0 +1,204 @@
+@page "/requests/{Id:guid}"
+@attribute [Authorize]
+@inject IRequestReader Reader
+@inject IRequestWorkflow Workflow
+@inject ICatalogApiClient Catalog
+@inject ISessionProvider Session
+@inject NavigationManager Nav
+
+<PageTitle>Request - FixItHub</PageTitle>
+
+<LoadingSpinner IsLoading="loading" Text="Loading the request...">
+    @if (detail is null)
+    {
+        <h1>Request</h1>
+        <AlertBox Message="@error" Type="danger" />
+        @if (forbidden)
+        {
+            <p id="no-access">You do not have access to this request. Residents can open only their own requests.</p>
+            <a class="btn btn-primary" href="unauthorized">Why?</a>
+        }
+        <a class="btn btn-outline-secondary" href="dashboard">Back</a>
+    }
+    else
+    {
+        <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+            <DataSourceBadge Source="source" RetrievedAtUtc="syncedUtc" IsStale="isStale" />
+            <button class="btn btn-sm btn-outline-secondary" id="refresh-button" disabled="@loading" @onclick="() => LoadAsync(true)">Refresh</button>
+        </div>
+        @if (isCached)
+        {
+            <div class="cached-banner" id="cached-banner">Offline: this is a cached copy, last synchronized @(syncedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never").</div>
+        }
+
+        <AlertBox Message="@message" Type="success" />
+        <AlertBox Message="@error" Type="danger" />
+
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <h1 id="detail-title">@detail.Title</h1>
+            <span class="pill status-@detail.Status" id="detail-status">@detail.Status</span>
+        </div>
+        <p class="lead-muted">@detail.CategoryName | @detail.Location | <span class="pill prio-@detail.Priority">@detail.Priority</span></p>
+
+        <div class="card-lite mb-3">
+            <p>@detail.Description</p>
+            <div class="req-meta">
+                Submitted by @detail.ResidentName on @detail.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                @if (detail.TechnicianName is not null) { <span> | Technician: <strong id="detail-technician">@detail.TechnicianName</strong></span> }
+                @if (detail.CompletedAtUtc is { } done) { <span> | Completed @done.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span> }
+            </div>
+            @if (!string.IsNullOrWhiteSpace(detail.CompletionSummary))
+            {
+                <p class="mt-2 mb-0"><strong>Completion summary:</strong> <span id="detail-summary">@detail.CompletionSummary</span></p>
+            }
+        </div>
+
+        <div class="card-lite mb-3"><WorkUpdateList Updates="detail.WorkUpdates" TotalMinutes="detail.TotalMinutes" /></div>
+
+        @if (!isCached)
+        {
+            @* Actions are online operations. The buttons are only shown to the right role/state; the API checks again. *@
+            @if (user?.Role == "Resident" && detail.Status == RequestStatus.Submitted)
+            {
+                <div class="d-flex gap-2 mb-3">
+                    <button class="btn btn-outline-primary" id="edit-request" disabled="@busy" @onclick="StartEditAsync">Edit</button>
+                    <button class="btn btn-outline-danger" id="cancel-request" disabled="@busy" @onclick="() => confirmCancel = true">Cancel request</button>
+                </div>
+            }
+
+            @if (user?.Role == "Coordinator" && detail.Status is RequestStatus.Submitted or RequestStatus.Assigned)
+            {
+                <div class="card-lite mb-3">
+                    <h5>@(detail.Status == RequestStatus.Submitted ? "Assign a technician" : "Reassign")</h5>
+                    <TechnicianPicker Options="eligible" Selected="selectedTechnician" OnSelected="id => selectedTechnician = id" />
+                    <button class="btn btn-primary mt-2" id="assign-request" disabled="@(busy || selectedTechnician is null)" @onclick="AssignAsync">Assign</button>
+                </div>
+            }
+
+            @if (user?.Role == "Technician" && detail.TechnicianName is not null)
+            {
+                <a class="btn btn-primary mb-3" href="technician/requests/@detail.Id">Open my work page</a>
+            }
+        }
+
+        @if (editing)
+        {
+            <div class="card-lite mb-3" id="edit-form">
+                <h5>Edit request</h5>
+                <div class="mb-2"><label class="form-label">Title</label><input class="form-control" id="edit-title" @bind="editTitle" /></div>
+                <div class="mb-2"><label class="form-label">Description</label><textarea class="form-control" id="edit-description" rows="3" @bind="editDescription"></textarea></div>
+                <div class="mb-2"><label class="form-label">Location</label><input class="form-control" id="edit-location" @bind="editLocation" /></div>
+                <div class="row">
+                    <div class="col-md-6 mb-2"><label class="form-label">Category</label>
+                        <select class="form-select" @bind="editCategory">
+                            @foreach (var category in categories) { <option value="@category.Id">@category.Name</option> }
+                        </select></div>
+                    <div class="col-md-6 mb-2"><label class="form-label">Priority</label>
+                        <select class="form-select" @bind="editPriority">
+                            @foreach (var priority in Enum.GetValues<RequestPriority>()) { <option value="@priority">@priority</option> }
+                        </select></div>
+                </div>
+                <button class="btn btn-success" id="save-edit" disabled="@busy" @onclick="SaveEditAsync">Save changes</button>
+                <button class="btn btn-secondary" @onclick="() => editing = false">Close</button>
+            </div>
+        }
+
+        <ConfirmDialog Visible="confirmCancel" Title="Cancel this request?" Message="The request stays in your history as Cancelled."
+                       OnConfirmed="CancelAsync" OnCancelled="() => confirmCancel = false" />
+
+        <a class="btn btn-outline-secondary" href="javascript:history.back()" @onclick:preventDefault @onclick="GoBack">Back</a>
+    }
+</LoadingSpinner>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private RequestDetailDto? detail;
+    private CurrentUserDto? user;
+    private IReadOnlyList<TechnicianOptionDto> eligible = [];
+    private IReadOnlyList<CategoryDto> categories = [];
+    private Guid? selectedTechnician;
+    private bool loading = true, busy, isCached, forbidden, editing, confirmCancel;
+    private DateTime? syncedUtc;
+    private DataSource source;
+    private bool isStale;
+    private string? error, message;
+    private string editTitle = "", editDescription = "", editLocation = "";
+    private Guid editCategory;
+    private RequestPriority editPriority;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        user = await Session.GetCurrentUserAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool forceRefresh = false)
+    {
+        loading = true;
+        error = null;
+        var result = await Reader.GetAsync(Id, CancellationToken.None, new ReadOptions(forceRefresh));
+        if (result.IsSuccess && result.Value is not null)
+        {
+            detail = result.Value.Detail;
+            isCached = result.Value.IsCached;
+            syncedUtc = result.Value.LastSyncedUtc;
+            source = result.Value.Source;
+            isStale = result.Value.IsStale;
+            forbidden = false;
+
+            if (user?.Role == "Coordinator" && !isCached && detail.Status is RequestStatus.Submitted or RequestStatus.Assigned)
+            {
+                var options = await Catalog.ListEligibleTechniciansAsync(detail.CategoryId);
+                eligible = options.IsSuccess ? options.Value ?? [] : [];
+            }
+        }
+        else
+        {
+            detail = null;
+            forbidden = result.StatusCode == 403;
+            error = result.Message;
+        }
+
+        loading = false;
+    }
+
+    private async Task AssignAsync()
+    {
+        if (busy || selectedTechnician is not { } technician) return;
+        busy = true; error = message = null;
+        var result = await Workflow.AssignAsync(Id, technician);
+        if (result.IsSuccess) { message = "Technician assigned."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private async Task CancelAsync()
+    {
+        confirmCancel = false;
+        if (busy) return;
+        busy = true; error = message = null;
+        var result = await Workflow.CancelAsync(Id);
+        if (result.IsSuccess) { message = "The request was cancelled."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private async Task StartEditAsync()
+    {
+        var list = await Catalog.ListCategoriesAsync(true);
+        categories = list.IsSuccess ? list.Value ?? [] : [];
+        editTitle = detail!.Title; editDescription = detail.Description; editLocation = detail.Location;
+        editCategory = detail.CategoryId; editPriority = detail.Priority;
+        editing = true;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        if (busy) return;
+        busy = true; error = message = null;
+        var result = await Workflow.EditAsync(Id, new RequestInput(editTitle, editDescription, editLocation, editCategory, editPriority));
+        if (result.IsSuccess) { editing = false; message = "Your changes were saved."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private void GoBack() => Nav.NavigateTo(user?.Role switch { "Coordinator" => "coordinator/requests", "Technician" => "technician/requests", _ => "resident/requests" });
+}

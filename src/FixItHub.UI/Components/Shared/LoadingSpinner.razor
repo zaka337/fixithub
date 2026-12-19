@@ -1,0 +1,22 @@
+@* Wraps an asynchronous operation: shows skeleton placeholders while IsLoading, the content when it is done. *@
+@if (IsLoading)
+{
+    <div class="skeleton-list" role="status" id="loading-spinner" aria-label="@Text">
+        <div class="skeleton short"></div>
+        <div class="skeleton"></div>
+        <div class="skeleton"></div>
+        <span class="visually-hidden">@Text</span>
+    </div>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    [Parameter] public bool IsLoading { get; set; }
+
+    [Parameter] public string Text { get; set; } = "Loading...";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

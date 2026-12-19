@@ -1,0 +1,102 @@
+@page "/coordinator/categories"
+@attribute [Authorize(Roles = "Coordinator")]
+@inject ICatalogApiClient Catalog
+
+<PageTitle>Categories - FixItHub</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1>Service categories</h1>
+    <button class="btn btn-primary" id="add-category" @onclick="StartAdd">Add category</button>
+</div>
+<p class="lead-muted">A category used by a request cannot be deleted: deactivate it instead. Existing requests keep their history.</p>
+
+<AlertBox Message="@message" Type="success" />
+<AlertBox Message="@error" Type="danger" />
+
+@if (editing)
+{
+    <div class="card-lite mb-3" id="category-form" style="max-width: 640px">
+        <h5>@(editId is null ? "Add category" : "Edit category")</h5>
+        <div class="mb-2"><label class="form-label" for="cat-name">Name</label><input id="cat-name" class="form-control" @bind="name" /></div>
+        <div class="mb-2"><label class="form-label" for="cat-description">Description</label><input id="cat-description" class="form-control" @bind="description" /></div>
+        <div class="form-check mb-3"><input id="cat-active" type="checkbox" class="form-check-input" @bind="isActive" /><label class="form-check-label" for="cat-active">Active</label></div>
+        <button class="btn btn-success" id="save-category" disabled="@busy" @onclick="SaveAsync">Save</button>
+        <button class="btn btn-secondary" @onclick="() => editing = false">Cancel</button>
+    </div>
+}
+
+<LoadingSpinner IsLoading="loading" Text="Loading categories...">
+    @if (categories.Count == 0)
+    {
+        <p id="empty-state" class="text-muted">There are no categories yet.</p>
+    }
+    else
+    {
+        <table class="table table-striped align-middle bg-white" id="category-table">
+            <thead><tr><th>Name</th><th>Description</th><th>Requests</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var category in categories)
+                {
+                    <tr>
+                        <td>@category.Name</td>
+                        <td>@category.Description</td>
+                        <td>@category.RequestCount</td>
+                        <td><span class="pill @(category.IsActive ? "synced-pill" : "status-Cancelled")">@(category.IsActive ? "Active" : "Inactive")</span></td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(category)">Edit</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => pendingDelete = category">Delete</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</LoadingSpinner>
+
+<ConfirmDialog Visible="pendingDelete is not null" Title="Delete this category?"
+               Message="@($"'{pendingDelete?.Name}' will be removed. A category used by requests cannot be deleted.")"
+               OnConfirmed="DeleteAsync" OnCancelled="() => pendingDelete = null" />
+
+@code {
+    private IReadOnlyList<CategoryDto> categories = [];
+    private CategoryDto? pendingDelete;
+    private bool loading = true, busy, editing, isActive = true;
+    private Guid? editId;
+    private string name = "", description = "";
+    private string? error, message;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        var result = await Catalog.ListCategoriesAsync(false);
+        if (result.IsSuccess) { categories = result.Value ?? []; } else { error = result.Message; }
+        loading = false;
+    }
+
+    private void StartAdd() { editId = null; name = description = ""; isActive = true; editing = true; error = message = null; }
+
+    private void StartEdit(CategoryDto c) { editId = c.Id; name = c.Name; description = c.Description; isActive = c.IsActive; editing = true; error = message = null; }
+
+    private async Task SaveAsync()
+    {
+        if (busy) return;
+        busy = true; error = message = null;
+        var input = new CategoryInput(name, description, isActive);
+        var result = editId is { } id ? await Catalog.UpdateCategoryAsync(id, input) : await Catalog.CreateCategoryAsync(input);
+        if (result.IsSuccess) { editing = false; message = $"Category '{name}' was saved."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private async Task DeleteAsync()
+    {
+        var target = pendingDelete;
+        pendingDelete = null;
+        if (target is null || busy) return;
+        busy = true; error = message = null;
+        var result = await Catalog.DeleteCategoryAsync(target.Id);
+        if (result.IsSuccess) { message = $"Category '{target.Name}' was deleted."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+}

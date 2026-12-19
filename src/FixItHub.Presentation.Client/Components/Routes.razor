@@ -1,0 +1,30 @@
+<Router AppAssembly="typeof(MauiProgram).Assembly">
+    <Found Context="routeData">
+        @* [Authorize] pages open only for a signed-in user; [Authorize(Roles = "...")] only for that role. These are UI checks: the API enforces them again. *@
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+            <NotAuthorized Context="state">
+                @if (state.User.Identity?.IsAuthenticated == true)
+                {
+                    <RedirectToPage Target="unauthorized" />
+                }
+                else
+                {
+                    <RedirectToLogin />
+                }
+            </NotAuthorized>
+            <Authorizing>
+                <p class="p-4" role="status">Checking your session...</p>
+            </Authorizing>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(AuthLayout)">
+            <div class="auth-card">
+                <h1>Page not found</h1>
+                <p>There is nothing at this address.</p>
+                <a class="btn btn-primary" href="dashboard">Go to the dashboard</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

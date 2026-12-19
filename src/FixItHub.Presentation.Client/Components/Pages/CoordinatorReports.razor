@@ -1,0 +1,60 @@
+@page "/coordinator/reports"
+@attribute [Authorize(Roles = "Coordinator")]
+@inject IReportApiClient Reports
+
+<PageTitle>Reports - FixItHub</PageTitle>
+
+<div class="page-head"><div><h1>Reports</h1>
+<p class="lead-muted">Computed by the database (LINQ). A technician's completed count counts Completed requests only.</p></div></div>
+
+<AlertBox Message="@error" Type="danger" />
+
+<LoadingSpinner IsLoading="loading" Text="Building the report...">
+    @if (report is not null)
+    {
+        <div class="stat-grid stagger">
+            @foreach (var s in report.ByStatus)
+            {
+                <div class="stat" data-s="@s.Label"><div class="stat-label">@s.Label</div><div class="stat-value" id="status-@s.Label">@s.Count</div></div>
+            }
+            <div class="stat stat-hero"><div class="stat-label">Total minutes</div><div class="stat-value" id="total-minutes">@report.TotalMinutes</div></div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-lg-5">
+                <div class="card-lite">
+                    <h5>Requests by category</h5>
+                    <div id="category-report">
+                        @{ var maxC = Math.Max(1, report.ByCategory.Max(x => x.Count)); }
+                        @foreach (var c in report.ByCategory)
+                        {
+                            <div class="bar-row"><span>@c.Label</span><span class="bar-track"><span class="bar-fill" style="--w:@(c.Count * 100 / maxC)%"></span></span><span class="v">@c.Count</span></div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="card-lite">
+                    <h5>Technicians</h5>
+                    <table class="table table-sm" id="technician-report">
+                        <thead><tr><th>Technician</th><th class="text-end">Completed requests</th><th class="text-end">Minutes recorded</th></tr></thead>
+                        <tbody>@foreach (var t in report.Technicians) { <tr><td>@t.DisplayName</td><td class="text-end">@t.CompletedCount</td><td class="text-end">@t.TotalMinutes</td></tr> }</tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+</LoadingSpinner>
+
+@code {
+    private ReportDto? report;
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Reports.GetReportAsync();
+        if (result.IsSuccess) { report = result.Value; } else { error = result.IsConnectionFailure ? "Reports need the API. " + result.Message : result.Message; }
+        loading = false;
+    }
+}

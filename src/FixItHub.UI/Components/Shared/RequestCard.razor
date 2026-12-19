@@ -1,0 +1,34 @@
+@* A request summary. Clicking the card tells the PARENT which request was opened (EventCallback<Guid>), the parent decides where to go. *@
+<div class="req-card" @onclick="() => OnOpen.InvokeAsync(Request.Id)">
+    <div class="d-flex justify-content-between align-items-start gap-2">
+        <h3>@Request.Title</h3>
+        <span class="pill status-@Request.Status">@Request.Status</span>
+    </div>
+    <div class="req-meta">
+        <span><Icon Name="folder" Size="14" />@Request.CategoryName</span>
+        <span><Icon Name="pin" Size="14" />@Request.Location</span>
+    </div>
+    <div class="req-foot">
+        <span class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="pill prio-@Request.Priority">@Request.Priority</span>
+            @if (ShowResident)
+            {
+                <span><Icon Name="user" Size="14" /> @Request.ResidentName</span>
+            }
+            @if (Request.TechnicianName is not null)
+            {
+                <span><Icon Name="wrench" Size="14" /> Technician: @Request.TechnicianName</span>
+            }
+        </span>
+        <span class="tabular">@Request.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
+    </div>
+</div>
+
+@code {
+    /// <summary>A DTO (not a database entity).</summary>
+    [Parameter, EditorRequired] public RequestSummaryDto Request { get; set; } = default!;
+
+    [Parameter] public bool ShowResident { get; set; }
+
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+}

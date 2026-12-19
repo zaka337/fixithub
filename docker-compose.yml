@@ -1,0 +1,60 @@
+# FixItHub backend: API + PostgreSQL + Redis.   Start:  docker compose up --build -d   (see README, section "Docker")
+name: fixithub
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fixithub
+      POSTGRES_USER: fixithub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+    volumes:
+      - fixithub-pgdata:/var/lib/postgresql/data      # named volume: the database survives "docker compose down"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fixithub -d fixithub"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # a cache: nothing here is the source of truth
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: src/FixItHub.Presentation.Api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy      # migrations run at API start, so the database must accept connections
+      redis:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      ASPNETCORE_URLS: https://+:8443;http://+:8080
+      Kestrel__Certificates__Default__Path: /https/fixithub.pfx
+      Kestrel__Certificates__Default__Password: ${CERT_PASSWORD:?Set CERT_PASSWORD in .env}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=fixithub;Username=fixithub;Password=${POSTGRES_PASSWORD}
+      Redis__ConnectionString: redis:6379
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env}
+      Seed__Enabled: "true"
+      Seed__DefaultPassword: ${SEED_PASSWORD:?Set SEED_PASSWORD in .env}
+      AI__Provider: ${AI_PROVIDER:-Offline}
+      AI__ApiKey: ${AI_API_KEY:-}
+      AI__Model: ${AI_MODEL:-gpt-4o-mini}
+      AI__Endpoint: ${AI_ENDPOINT:-}
+    volumes:
+      - ./certs:/https:ro               # the PFX is created on YOUR machine (scripts/new-dev-cert.ps1) and mounted read-only; it is never copied into the image
+    ports:
+      - "8443:8443"                     # HTTPS only; the plain-HTTP port 8080 stays inside the container for the health probe
+    restart: unless-stopped
+
+volumes:
+  fixithub-pgdata:

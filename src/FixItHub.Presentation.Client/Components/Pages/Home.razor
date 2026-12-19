@@ -1,0 +1,10 @@
+@page "/"
+@layout AuthLayout
+@inject IAuthApiClient Auth
+@inject NavigationManager Nav
+
+@code {
+    // The start page: a signed-in user (for example after restarting the app) goes to the dashboard, everybody else to the login page.
+    protected override async Task OnInitializedAsync() =>
+        Nav.NavigateTo(await Auth.HasStoredSessionAsync() ? "dashboard" : "login", replace: true);
+}

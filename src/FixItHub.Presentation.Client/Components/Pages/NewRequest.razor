@@ -1,0 +1,152 @@
+@page "/resident/requests/new"
+@attribute [Authorize(Roles = "Resident")]
+@inject IRequestWorkflow Workflow
+@inject ICatalogApiClient Catalog
+@inject ISyncQueue Queue
+@inject SyncStatusState SyncState
+@inject NavigationManager Nav
+
+<PageTitle>New request - FixItHub</PageTitle>
+
+<h1>New maintenance request</h1>
+<p class="lead-muted">Describe the problem. If the API is not reachable, the request is saved on this device as <strong>Pending</strong> and uploaded when you press Sync Now.</p>
+
+<LoadingSpinner IsLoading="loading" Text="Loading categories...">
+    <AlertBox Message="@error" Type="danger" />
+    <AlertBox Message="@message" Type="@messageType" />
+
+    <div class="card-lite" style="max-width: 720px">
+        @* Two-way binding: what the user types is written into the fields below. *@
+        <div class="mb-3">
+            <label class="form-label" for="new-title">Title</label>
+            <input id="new-title" class="form-control" @bind="title" />
+            <div class="text-danger small" id="err-title">@titleError</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="new-description">Description</label>
+            <textarea id="new-description" class="form-control" rows="3" @bind="description"></textarea>
+            <div class="text-danger small" id="err-description">@descriptionError</div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="new-location">Location</label>
+            <input id="new-location" class="form-control" @bind="location" />
+            <div class="text-danger small" id="err-location">@locationError</div>
+        </div>
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="new-category">Category</label>
+                <select id="new-category" class="form-select" @bind="categoryId">
+                    @foreach (var category in categories) { <option value="@category.Id">@category.Name</option> }
+                </select>
+                @if (categoriesCached) { <div class="form-text">Categories from your last online visit (offline).</div> }
+            </div>
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="new-priority">Priority</label>
+                <select id="new-priority" class="form-select" @bind="priority">
+                    @foreach (var p in Enum.GetValues<RequestPriority>()) { <option value="@p">@p</option> }
+                </select>
+            </div>
+        </div>
+        <button class="btn btn-primary" id="submit-request" disabled="@busy" @onclick="SubmitAsync">@(busy ? "Saving..." : "Submit request")</button>
+        <button class="btn btn-outline-secondary" id="save-offline" disabled="@busy" @onclick="SaveOfflineAsync">Save as offline draft</button>
+        <a class="btn btn-link" href="resident/requests">Cancel</a>
+    </div>
+</LoadingSpinner>
+
+@code {
+    private IReadOnlyList<CategoryDto> categories = [];
+    private bool loading = true, busy, categoriesCached;
+    private string title = "", description = "", location = "";
+    private string? titleError, descriptionError, locationError, error, message;
+    private string messageType = "success";
+    private Guid categoryId;
+    private RequestPriority priority = RequestPriority.Normal;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Catalog.ListCategoriesAsync(true);
+        if (result.IsSuccess)
+        {
+            categories = result.Value ?? [];
+            categoriesCached = result.Message == "Cached data";
+            categoryId = categories.FirstOrDefault()?.Id ?? Guid.Empty;
+        }
+        else
+        {
+            error = "Categories could not be loaded: " + result.Message;
+        }
+
+        loading = false;
+    }
+
+    private bool Validate()
+    {
+        titleError = string.IsNullOrWhiteSpace(title) ? "The title is required." : null;
+        descriptionError = string.IsNullOrWhiteSpace(description) ? "The description is required." : null;
+        locationError = string.IsNullOrWhiteSpace(location) ? "The location is required." : null;
+        if (categoryId == Guid.Empty) error = "Choose a category.";
+        return titleError is null && descriptionError is null && locationError is null && categoryId != Guid.Empty;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy) return;
+        error = message = null;
+        if (!Validate()) return;
+
+        busy = true;
+        try
+        {
+            var result = await Workflow.CreateAsync(new RequestInput(title, description, location, categoryId, priority));
+            if (result.IsSuccess && result.Value is not null)
+            {
+                Nav.NavigateTo($"requests/{result.Value.Id}");
+            }
+            else if (result.IsConnectionFailure)
+            {
+                await QueueDraftAsync("The API is not reachable, so the request was saved on this device as Pending. Press Sync Now when you are online.");
+            }
+            else
+            {
+                error = $"{result.StatusCode}: {result.Message}"; // for example a category that has just been deactivated
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task SaveOfflineAsync()
+    {
+        if (busy) return;
+        error = message = null;
+        if (!Validate()) return;
+
+        busy = true;
+        try
+        {
+            await QueueDraftAsync("Saved on this device as Pending. It has NOT been sent to the server yet.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task QueueDraftAsync(string confirmation)
+    {
+        try
+        {
+            await Queue.EnqueueRequestDraftAsync(new RequestInput(title, description, location, categoryId, priority));
+            await SyncState.RefreshAsync();
+            messageType = "warning";
+            message = confirmation;
+            title = description = location = "";
+        }
+        catch (InvalidOperationException ex)
+        {
+            error = ex.Message;
+        }
+    }
+}

@@ -1,0 +1,109 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject IAuthApiClient Auth
+@inject ISessionProvider Session
+@inject NavigationManager Nav
+@inject SyncStatusState SyncState
+@inject IConnectivityService Connectivity
+
+<div class="shell @(navOpen ? "nav-open" : "")">
+    <aside class="side">
+        <BrandMark />
+        <NavMenu />
+        @if (user is not null)
+        {
+            <div class="side-profile">
+                <span class="avatar">@Initials(user.DisplayName)</span>
+                <span class="who"><strong>@user.DisplayName</strong><small>@user.Role</small></span>
+            </div>
+        }
+    </aside>
+    <div class="scrim" @onclick="() => navOpen = false"></div>
+
+    <div class="main">
+        <header class="topbar">
+            <button class="menu-toggle" aria-label="Open navigation" @onclick="() => navOpen = !navOpen"><Icon Name="menu" /></button>
+            <div class="crumbs" aria-label="Breadcrumb"><span>FixItHub</span><span class="sep">/</span><strong id="crumb-current">@CurrentPage</strong></div>
+            <span class="topbar-spacer"></span>
+            <SyncStatusBadge PendingCount="SyncState.Pending" LastSyncedUtc="SyncState.LastSyncedUtc" IsOnline="Connectivity.HasNetworkAccess && SyncState.ApiReachable"
+                             IsSyncing="SyncState.IsSyncing" OnSyncNow="SyncNowAsync" />
+            @if (user is not null)
+            {
+                <span class="user-chip">
+                    <span class="user-name" id="user-name">@user.DisplayName</span>
+                    <span class="role-pill role-@user.Role" id="user-role">@user.Role</span>
+                    <button class="signout-btn" @onclick="SignOutAsync"><Icon Name="logout" Size="15" />Sign out</button>
+                </span>
+            }
+        </header>
+
+        <main class="content">
+            @Body
+        </main>
+    </div>
+</div>
+
+@code {
+    private CurrentUserDto? user;
+    private bool navOpen;
+
+    private static readonly (string Prefix, string Title)[] Titles =
+    [
+        ("resident/requests/new", "New request"), ("resident/requests", "My requests"), ("coordinator/requests", "All requests"),
+        ("coordinator/categories", "Categories"), ("coordinator/technicians", "Technicians"), ("coordinator/reports", "Reports"),
+        ("technician/requests", "My jobs"), ("requests/", "Request details"), ("sync", "Synchronization"), ("dashboard", "Dashboard"),
+    ];
+
+    private string CurrentPage
+    {
+        get
+        {
+            var path = Nav.ToBaseRelativePath(Nav.Uri);
+            foreach (var (prefix, title) in Titles)
+            {
+                if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return title;
+            }
+
+            return "FixItHub";
+        }
+    }
+
+    private static string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(p => char.ToUpperInvariant(p[0])));
+
+    protected override async Task OnInitializedAsync()
+    {
+        SyncState.Changed += OnSyncChanged;
+        Nav.LocationChanged += OnLocationChanged;
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        user = await Session.GetCurrentUserAsync();
+        await SyncState.RefreshAsync();
+    }
+
+    private void OnSyncChanged() => InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(async () =>
+    {
+        navOpen = false;
+        await RefreshAsync();
+        StateHasChanged();
+    });
+
+    private async Task SyncNowAsync() => await SyncState.SyncNowAsync();
+
+    private async Task SignOutAsync()
+    {
+        await Auth.LogoutAsync(); // revokes the refresh token on the server and clears both tokens on this device
+        user = null;
+        Nav.NavigateTo("login", replace: true);
+    }
+
+    public void Dispose()
+    {
+        SyncState.Changed -= OnSyncChanged;
+        Nav.LocationChanged -= OnLocationChanged;
+    }
+}

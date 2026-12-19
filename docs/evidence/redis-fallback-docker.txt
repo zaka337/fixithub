@@ -1,0 +1,14 @@
+== Redis RUNNING
+reports 200
+{"summary.dbRead": 2, "summary.hit": 1, "summary.miss": 2}
+== Redis STOPPED
+reports 200
+{"summary.dbRead": 3, "summary.hit": 1, "summary.miss": 2, "summary.redisFailure": 1}
+reports 200
+{"summary.dbRead": 4, "summary.hit": 1, "summary.miss": 2, "summary.redisFailure": 2}
+== Redis RESTARTED
+reports 200
+{"summary.dbRead": 5, "summary.hit": 1, "summary.miss": 3, "summary.redisFailure": 2}
+reports 200
+{"summary.dbRead": 5, "summary.hit": 2, "summary.miss": 3, "summary.redisFailure": 2}
+requests visible: 11

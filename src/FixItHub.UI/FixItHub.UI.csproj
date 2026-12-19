@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <!-- FixItHub.UI: the shared Razor components (spinner, alerts, request list, data-source badge, assistant chat ...). It is a plain net10.0 Razor class
+       library with NO MAUI dependency, so the components can be tested with bUnit outside the native MAUI host. -->
+  <PropertyGroup>
+    <RootNamespace>FixItHub.UI</RootNamespace>
+    <AddRazorSupportForMvc>false</AddRazorSupportForMvc>
+  </PropertyGroup>
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+    
+    <ProjectReference Include="..\FixItHub.Application\FixItHub.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,25 @@
+@inherits LayoutComponentBase
+
+@* The public layout for login, register and unauthorized: a brand panel next to the form (the panel is hidden on phones). *@
+<div class="auth-wrap">
+    <section class="auth-visual" aria-hidden="true">
+        <BrandMark Href="login" />
+        <div>
+            <h2 class="auth-headline">Every repair, <em>accounted for</em>.</h2>
+            <p class="auth-lede">Report a problem, assign the right technician and follow the work to completion, even when the connection drops.</p>
+            <div class="auth-ticket">
+                <div class="t-top"><strong>Leaking kitchen tap</strong><span class="pill status-InProgress">InProgress</span></div>
+                <div class="req-meta"><span>Plumbing</span><span>Block A, Flat 101</span></div>
+                <div class="t-line"><i></i></div>
+            </div>
+        </div>
+        <div class="auth-facts">
+            <div class="auth-fact"><b>3</b><span>roles, one workspace</span></div>
+            <div class="auth-fact"><b>Offline</b><span>drafts and notes sync later</span></div>
+            <div class="auth-fact"><b>Audited</b><span>every status change</span></div>
+        </div>
+    </section>
+    <section class="auth-panel">
+        @Body
+    </section>
+</div>

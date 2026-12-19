@@ -1,0 +1,26 @@
+@* The sources behind an answer. Each one is numbered like the [1], [2] markers in the text. *@
+@if (Sources.Count > 0)
+{
+    <div class="source-list" id="source-list">
+        <div class="source-heading">Sources</div>
+        <ol>
+            @for (var i = 0; i < Sources.Count; i++)
+            {
+                var source = Sources[i];
+                <li>
+                    <button type="button" class="source-link" data-source-id="@source.Id" @onclick="() => OnOpen.InvokeAsync(source)">
+                        <span class="source-kind">@source.Kind</span> @source.Title
+                    </button>
+                    <code class="source-id">@source.Id</code>
+                </li>
+            }
+        </ol>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SourceRefDto> Sources { get; set; } = [];
+
+    /// <summary>The parent decides what opening a source means (it re-checks access on the server).</summary>
+    [Parameter] public EventCallback<SourceRefDto> OnOpen { get; set; }
+}

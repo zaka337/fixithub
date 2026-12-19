@@ -1,0 +1,61 @@
+@page "/assistant"
+@page "/assistant/{ConversationId:guid}"
+@attribute [Authorize]
+@inject IAssistantApiClient Assistant
+@inject NavigationManager Nav
+
+<PageTitle>FixItHub Assistant</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>FixItHub Assistant</h1>
+        <p class="lead-muted">Ask about the progress of your requests, recorded work and maintenance guidance. Answers come only from records you are allowed to view, with their sources.</p>
+    </div>
+</div>
+
+<div class="assistant-layout">
+    <aside class="assistant-side">
+        <AlertBox Message="@listError" Type="danger" />
+        <ConversationList Conversations="conversations" SelectedId="ConversationId" OnSelect="Open" OnCreate="NewConversation" OnDelete="DeleteAsync" />
+    </aside>
+    <section class="assistant-main">
+        <AssistantChat ConversationId="ConversationId" OnConversationCreated="OnCreatedAsync" />
+    </section>
+</div>
+
+@code {
+    private IReadOnlyList<ConversationDto> conversations = [];
+    private string? listError;
+
+    [Parameter] public Guid? ConversationId { get; set; }
+
+    protected override Task OnInitializedAsync() => ReloadAsync();
+
+    private async Task ReloadAsync()
+    {
+        var result = await Assistant.ListConversationsAsync();
+        conversations = result.IsSuccess ? result.Value ?? [] : [];
+        listError = result.IsSuccess ? null : result.Message;
+    }
+
+    private void Open(Guid id) => Nav.NavigateTo($"assistant/{id}");
+
+    private void NewConversation() => Nav.NavigateTo("assistant");
+
+    private async Task OnCreatedAsync(Guid id)
+    {
+        await ReloadAsync();
+        Nav.NavigateTo($"assistant/{id}");
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        var result = await Assistant.DeleteConversationAsync(id);
+        listError = result.IsSuccess ? null : result.Message;
+        await ReloadAsync();
+        if (result.IsSuccess && ConversationId == id)
+        {
+            Nav.NavigateTo("assistant");
+        }
+    }
+}

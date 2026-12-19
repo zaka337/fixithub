@@ -1,0 +1,19 @@
+@page "/unauthorized"
+@layout AuthLayout
+
+<PageTitle>Access denied - FixItHub</PageTitle>
+
+<div class="auth-card">
+    <div class="brand">Fix<span>It</span>Hub</div>
+    <h1>Access denied</h1>
+    <p>
+        You are signed in, but your role is not allowed to open this page or to see this request.
+        That is HTTP 403 (Forbidden): the system knows who you are, and your role is not enough.
+    </p>
+    <ul>
+        <li>A Resident sees only their own requests.</li>
+        <li>A Technician sees only the requests assigned to them.</li>
+        <li>A Coordinator sees everything and manages categories, technicians and reports.</li>
+    </ul>
+    <a class="btn btn-primary" id="back-to-dashboard" href="dashboard">Back to the dashboard</a>
+</div>

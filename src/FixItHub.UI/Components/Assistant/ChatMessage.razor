@@ -1,0 +1,19 @@
+@* One message. The user's text is shown as plain text; the assistant's answer is Markdown, rendered with raw HTML disabled and only safe links. *@
+<div class="chat-message chat-@Message.Role" data-role="@Message.Role">
+    <div class="chat-who">@(Message.Role == "user" ? "You" : "FixItHub Assistant")</div>
+    @if (Message.Role == "assistant")
+    {
+        <div class="chat-text markdown">@((MarkupString)MarkdownRenderer.ToSafeHtml(Message.Text))</div>
+        <SourceList Sources="Message.Sources" OnOpen="OnOpenSource" />
+    }
+    else
+    {
+        <div class="chat-text">@Message.Text</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChatMessageDto Message { get; set; } = default!;
+
+    [Parameter] public EventCallback<SourceRefDto> OnOpenSource { get; set; }
+}

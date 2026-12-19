@@ -1,0 +1,103 @@
+@inject IRequestReader Reader
+
+@* A list of requests read through IRequestReader. It does not know whether the data came from the API or the device: it only shows the answer, the
+   data-source badge, a Refresh action and clear loading / empty / error states. A failed call shows the message and a Retry button, and the
+   spinner always stops. *@
+<div class="request-list-panel">
+    <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+        @if (view is not null)
+        {
+            <DataSourceBadge Source="view.Source" RetrievedAtUtc="view.RetrievedAtUtc" IsStale="view.IsStale" />
+        }
+        <button class="btn btn-sm btn-outline-secondary" id="refresh-button" disabled="@loading" @onclick="RefreshAsync">Refresh</button>
+    </div>
+
+    <LoadingSpinner IsLoading="loading" Text="@LoadingText">
+        @if (view?.Notice is { } notice && view.Items.Count > 0)
+        {
+            <div class="cached-banner" id="cached-banner">@notice</div>
+        }
+        else if (view is { IsCached: true, IsStale: true } && view.Items.Count > 0)
+        {
+            <div class="cached-banner" id="cached-banner">Offline: saved data, last synchronized @(view.RetrievedAtUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never").</div>
+        }
+
+        @if (error is not null)
+        {
+            <AlertBox Message="@error" Type="danger" />
+            <button class="btn btn-outline-primary btn-sm mb-3" id="retry-button" @onclick="() => LoadAsync(false)">Retry</button>
+        }
+        else if (view is not null && view.Items.Count == 0)
+        {
+            <p id="empty-state" class="text-muted">@(view.Notice ?? EmptyText)</p>
+        }
+
+        <div class="row g-3">
+            @foreach (var item in view?.Items ?? [])
+            {
+                <div class="col-md-6"><RequestCard Request="item" ShowResident="ShowResident" OnOpen="OnOpen" /></div>
+            }
+        </div>
+    </LoadingSpinner>
+</div>
+
+@code {
+    private RequestQuery? loadedQuery;
+    private RequestListView? view;
+    private bool loading = true;
+    private string? error;
+
+    [Parameter] public RequestQuery Query { get; set; } = new();
+
+    [Parameter] public bool ShowResident { get; set; }
+
+    [Parameter] public string LoadingText { get; set; } = "Loading requests...";
+
+    [Parameter] public string EmptyText { get; set; } = "No requests match.";
+
+    [Parameter] public EventCallback<Guid> OnOpen { get; set; }
+
+    /// <summary>Tells the parent where the last read came from (the layout uses it for the "API reachable" indicator).</summary>
+    [Parameter] public EventCallback<RequestListView?> OnLoaded { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loadedQuery != Query)
+        {
+            await LoadAsync(false);
+        }
+    }
+
+    private Task RefreshAsync() => LoadAsync(true);
+
+    private async Task LoadAsync(bool forceRefresh)
+    {
+        loading = true;
+        error = null;
+        loadedQuery = Query;
+        try
+        {
+            var result = await Reader.SearchAsync(Query, CancellationToken.None, new ReadOptions(forceRefresh));
+            if (result.IsSuccess && result.Value is not null)
+            {
+                view = result.Value;
+            }
+            else
+            {
+                view = null;
+                error = result.Message;
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            view = null;
+            error = "The requests could not be loaded. " + ex.Message;
+        }
+        finally
+        {
+            loading = false; // the spinner always stops, success or failure
+        }
+
+        await OnLoaded.InvokeAsync(view);
+    }
+}

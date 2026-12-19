@@ -1,0 +1,19 @@
+@* A friendly empty state instead of a bare sentence. *@
+<div class="empty-state" @attributes="Attributes">
+    <span class="e-icon"><Icon Name="@IconName" Size="24" /></span>
+    <strong>@Title</strong>
+    <p>@Message</p>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter] public string IconName { get; set; } = "inbox";
+
+    [Parameter] public string Title { get; set; } = "Nothing here yet";
+
+    [Parameter] public string Message { get; set; } = "";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
+}

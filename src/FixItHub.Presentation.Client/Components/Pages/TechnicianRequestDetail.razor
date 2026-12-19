@@ -1,0 +1,166 @@
+@page "/technician/requests/{Id:guid}"
+@attribute [Authorize(Roles = "Technician")]
+@inject IRequestReader Reader
+@inject IRequestWorkflow Workflow
+@inject ISyncQueue Queue
+@inject SyncStatusState SyncState
+
+<PageTitle>Job - FixItHub</PageTitle>
+
+<LoadingSpinner IsLoading="loading" Text="Loading the job...">
+    @if (detail is null)
+    {
+        <h1>Job</h1>
+        <AlertBox Message="@error" Type="danger" />
+        <a class="btn btn-outline-secondary" href="technician/requests">Back to my jobs</a>
+    }
+    else
+    {
+        <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
+            <DataSourceBadge Source="source" RetrievedAtUtc="syncedUtc" IsStale="isStale" />
+            <button class="btn btn-sm btn-outline-secondary" id="refresh-button" disabled="@loading" @onclick="() => LoadAsync(true)">Refresh</button>
+        </div>
+        @if (isCached)
+        {
+            <div class="cached-banner" id="cached-banner">Offline: cached copy, last synchronized @(syncedUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never"). Notes you add are saved as Pending.</div>
+        }
+
+        <AlertBox Message="@message" Type="@messageType" />
+        <AlertBox Message="@error" Type="danger" />
+
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+            <h1 id="detail-title">@detail.Title</h1>
+            <span class="pill status-@detail.Status" id="detail-status">@detail.Status</span>
+        </div>
+        <p class="lead-muted">@detail.CategoryName | @detail.Location | Resident: @detail.ResidentName</p>
+        <div class="card-lite mb-3"><p class="mb-0">@detail.Description</p></div>
+        <div class="card-lite mb-3"><WorkUpdateList Updates="detail.WorkUpdates" TotalMinutes="detail.TotalMinutes" /></div>
+
+        @if (detail.Status == RequestStatus.Assigned)
+        {
+            <button class="btn btn-primary mb-3" id="start-work" disabled="@(busy || isCached)" @onclick="StartAsync">Start work</button>
+            @if (isCached) { <span class="text-muted ms-2">Starting work needs the API.</span> }
+        }
+
+        @if (detail.Status == RequestStatus.InProgress)
+        {
+            <div class="card-lite mb-3" id="note-form">
+                <h5>Add a work update</h5>
+                <div class="mb-2"><label class="form-label" for="note-text">Note</label><textarea id="note-text" class="form-control" rows="2" @bind="note"></textarea></div>
+                <div class="mb-2" style="max-width: 200px"><label class="form-label" for="note-minutes">Minutes spent</label><input id="note-minutes" type="number" class="form-control" @bind="minutes" /></div>
+                <button class="btn btn-outline-primary" id="add-note" disabled="@busy" @onclick="AddNoteAsync">Save note</button>
+                <div class="form-text">@(isCached ? "Offline: the note is saved on this device as Pending until you press Sync Now." : "The note is saved on the server.")</div>
+            </div>
+
+            <div class="card-lite mb-3" id="complete-form">
+                <h5>Complete the job</h5>
+                <div class="mb-2"><label class="form-label" for="complete-summary">Completion summary</label><textarea id="complete-summary" class="form-control" rows="2" @bind="summary"></textarea></div>
+                <div class="mb-2"><label class="form-label" for="complete-note">Final work update (optional)</label><input id="complete-note" class="form-control" @bind="finalNote" /></div>
+                <div class="mb-2" style="max-width: 200px"><label class="form-label" for="complete-minutes">Final minutes</label><input id="complete-minutes" type="number" class="form-control" @bind="finalMinutes" /></div>
+                <button class="btn btn-success" id="complete-job" disabled="@(busy || isCached)" @onclick="CompleteAsync">Complete job</button>
+                @if (isCached) { <span class="text-muted ms-2">Completing needs the API.</span> }
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(detail.CompletionSummary))
+        {
+            <p><strong>Completion summary:</strong> <span id="detail-summary">@detail.CompletionSummary</span></p>
+        }
+
+        <a class="btn btn-outline-secondary" href="technician/requests">Back to my jobs</a>
+    }
+</LoadingSpinner>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private RequestDetailDto? detail;
+    private bool loading = true, busy, isCached;
+    private DateTime? syncedUtc;
+    private DataSource source;
+    private bool isStale;
+    private string? error, message;
+    private string messageType = "success";
+    private string note = "", summary = "", finalNote = "";
+    private int minutes, finalMinutes;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync(bool forceRefresh = false)
+    {
+        loading = true;
+        var result = await Reader.GetAsync(Id, CancellationToken.None, new ReadOptions(forceRefresh));
+        if (result.IsSuccess && result.Value is not null)
+        {
+            detail = result.Value.Detail;
+            isCached = result.Value.IsCached;
+            syncedUtc = result.Value.LastSyncedUtc;
+            source = result.Value.Source;
+            isStale = result.Value.IsStale;
+        }
+        else
+        {
+            detail = null;
+            error = result.StatusCode == 403 ? "You do not have access to this job: it is not assigned to you." : result.Message;
+        }
+
+        loading = false;
+    }
+
+    private async Task StartAsync()
+    {
+        if (busy) return;
+        busy = true; error = message = null;
+        var result = await Workflow.StartAsync(Id);
+        if (result.IsSuccess) { messageType = "success"; message = "Work started."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private async Task AddNoteAsync()
+    {
+        if (busy) return;
+        error = message = null;
+        if (string.IsNullOrWhiteSpace(note)) { error = "The note is required."; return; }
+        if (minutes < 0) { error = "Minutes spent cannot be negative."; return; }
+
+        busy = true;
+        try
+        {
+            if (isCached)
+            {
+                // Offline: queue the note (Pending). It is validated again by the server when it is synchronized.
+                await Queue.EnqueueWorkNoteAsync(Id, note, minutes);
+                await SyncState.RefreshAsync();
+                messageType = "warning";
+                message = "Saved on this device as Pending. It is NOT on the server yet; press Sync Now when you are online.";
+                note = ""; minutes = 0;
+                return;
+            }
+
+            var result = await Workflow.AddWorkUpdateAsync(Id, new WorkUpdateInput(note, minutes));
+            if (result.IsSuccess) { messageType = "success"; message = "Work update saved."; note = ""; minutes = 0; await LoadAsync(); }
+            else if (result.IsConnectionFailure)
+            {
+                await Queue.EnqueueWorkNoteAsync(Id, note, minutes);
+                await SyncState.RefreshAsync();
+                messageType = "warning";
+                message = "The API is not reachable, so the note was saved on this device as Pending.";
+                note = ""; minutes = 0;
+            }
+            else { error = $"{result.StatusCode}: {result.Message}"; }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (busy) return;
+        busy = true; error = message = null;
+        var result = await Workflow.CompleteAsync(Id, new CompleteInput(summary, string.IsNullOrWhiteSpace(finalNote) ? null : finalNote, finalMinutes));
+        if (result.IsSuccess) { messageType = "success"; message = "The job was completed."; await LoadAsync(); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+}

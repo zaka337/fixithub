@@ -1,0 +1,107 @@
+@page "/resident/requests"
+@attribute [Authorize(Roles = "Resident")]
+@implements IDisposable
+@inject IRequestReader Reader
+@inject ICatalogApiClient Catalog
+@inject ISyncQueue Queue
+@inject NavigationManager Nav
+@inject SyncStatusState SyncState
+
+<PageTitle>My requests - FixItHub</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h1>My requests</h1>
+    <a class="btn btn-primary" id="new-request-link" href="resident/requests/new">New request</a>
+</div>
+
+@if (drafts.Count > 0)
+{
+    <div class="card-lite mb-3" id="pending-drafts">
+        <strong>Waiting to be uploaded</strong> <span class="text-muted">(saved on this device, not yet confirmed by the server)</span>
+        @foreach (var draft in drafts)
+        {
+            <div class="mt-2 d-flex gap-2 align-items-center flex-wrap">
+                <span class="pill @(draft.Status == SyncStatus.Conflict ? "conflict-pill" : "pending-pill")">@(draft.Status == SyncStatus.Pending ? "Pending" : draft.Status.ToString())</span>
+                <span>@draft.Summary</span>
+                @if (draft.LastError is not null) { <span class="text-danger small">@draft.LastError</span> }
+            </div>
+        }
+        <a class="btn btn-sm btn-outline-primary mt-2" href="sync">Open Sync</a>
+    </div>
+}
+
+<div class="card-lite mb-3">
+    <div class="row g-2">
+        <div class="col-md-4">
+            @* Two-way binding with oninput: the search runs as the user types (debounced). *@
+            <input class="form-control" id="search-box" placeholder="Search title or location" @bind="search" @bind:event="oninput" @bind:after="OnFilterChanged" />
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" id="filter-status" @bind="statusText" @bind:after="OnFilterChanged">
+                <option value="">All statuses</option>
+                @foreach (var s in Enum.GetValues<RequestStatus>()) { <option value="@s">@s</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" id="filter-category" @bind="categoryText" @bind:after="OnFilterChanged">
+                <option value="">All categories</option>
+                @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" id="filter-priority" @bind="priorityText" @bind:after="OnFilterChanged">
+                <option value="">Any priority</option>
+                @foreach (var p in Enum.GetValues<RequestPriority>()) { <option value="@p">@p</option> }
+            </select>
+        </div>
+    </div>
+</div>
+
+@* The list itself is a shared component: it reads through IRequestReader and shows the data source, Refresh, loading, empty and error (with Retry) states. *@
+<RequestListPanel Query="query" LoadingText="Loading your requests..." EmptyText="@EmptyText" OnOpen="Open" OnLoaded="OnLoaded" />
+
+@code {
+    private readonly Debouncer debouncer = new();
+    private RequestQuery query = new();
+    private IReadOnlyList<CategoryDto> categories = [];
+    private IReadOnlyList<SyncItemDto> drafts = [];
+    private string search = "", statusText = "", categoryText = "", priorityText = "";
+
+    private bool HasFilters => search.Length > 0 || statusText.Length > 0 || categoryText.Length > 0 || priorityText.Length > 0;
+
+    private string EmptyText => "No requests match. " + (HasFilters ? "Try clearing the search or filters." : "Use New request to report a problem.");
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Catalog.ListCategoriesAsync(true);
+        categories = list.IsSuccess ? list.Value ?? [] : [];
+        await LoadDraftsAsync(CancellationToken.None);
+    }
+
+    private Task OnFilterChanged() => debouncer.RunAsync(async token =>
+    {
+        query = new RequestQuery(
+            string.IsNullOrWhiteSpace(search) ? null : search,
+            Enum.TryParse<RequestStatus>(statusText, out var status) ? status : null,
+            Guid.TryParse(categoryText, out var category) ? category : null,
+            Enum.TryParse<RequestPriority>(priorityText, out var priority) ? priority : null);
+        await LoadDraftsAsync(token);
+        await InvokeAsync(StateHasChanged);
+    });
+
+    private async Task LoadDraftsAsync(CancellationToken token) =>
+        drafts = [.. (await Queue.GetItemsAsync(token)).Where(i => i.OperationType == SyncOperationTypes.CreateRequest && i.Status != SyncStatus.Synced)];
+
+    // The shared list tells us where the last read came from: a saved copy means the API did not answer.
+    private void OnLoaded(RequestListView? view)
+    {
+        if (view is not null)
+        {
+            SyncState.ReportApiReachable(!view.IsCached);
+        }
+    }
+
+    private void Open(Guid id) => Nav.NavigateTo($"requests/{id}");
+
+    public void Dispose() => debouncer.Dispose();
+}

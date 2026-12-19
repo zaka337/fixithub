@@ -1,0 +1,135 @@
+@page "/coordinator/technicians"
+@attribute [Authorize(Roles = "Coordinator")]
+@implements IDisposable
+@inject ICatalogApiClient Catalog
+
+<PageTitle>Technicians - FixItHub</PageTitle>
+
+<h1>Technicians</h1>
+<p class="lead-muted">Edit a technician's details, availability and skills. The search runs on the server.</p>
+
+<div class="card-lite mb-3">
+    <div class="row g-2">
+        <div class="col-md-5"><input class="form-control" id="tech-search" placeholder="Search by name" @bind="search" @bind:event="oninput" @bind:after="OnFilterChanged" /></div>
+        <div class="col-md-4">
+            <select class="form-select" id="tech-category" @bind="categoryText" @bind:after="OnFilterChanged">
+                <option value="">Any skill</option>
+                @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" id="tech-available" @bind="availableText" @bind:after="OnFilterChanged">
+                <option value="">Any availability</option>
+                <option value="true">Available</option>
+                <option value="false">Unavailable</option>
+            </select>
+        </div>
+    </div>
+</div>
+
+<AlertBox Message="@message" Type="success" />
+<AlertBox Message="@error" Type="danger" />
+
+@if (editing is not null)
+{
+    <div class="card-lite mb-3" id="technician-form" style="max-width: 720px">
+        <h5>Edit @editing.Email</h5>
+        <div class="mb-2"><label class="form-label">Display name</label><input class="form-control" id="tech-name" @bind="editName" /></div>
+        <div class="mb-2"><label class="form-label">Phone number</label><input class="form-control" id="tech-phone" @bind="editPhone" /></div>
+        <div class="form-check mb-2"><input id="tech-avail" type="checkbox" class="form-check-input" @bind="editAvailable" /><label class="form-check-label" for="tech-avail">Available for assignment</label></div>
+        <div class="mb-3">
+            <label class="form-label d-block">Skills (service categories)</label>
+            @foreach (var c in categories)
+            {
+                <div class="form-check form-check-inline">
+                    <input type="checkbox" class="form-check-input" id="skill-@c.Id" checked="@editSkills.Contains(c.Id)" @onchange="e => ToggleSkill(c.Id, (bool)e.Value!)" />
+                    <label class="form-check-label" for="skill-@c.Id">@c.Name</label>
+                </div>
+            }
+        </div>
+        <button class="btn btn-success" id="save-technician" disabled="@busy" @onclick="SaveAsync">Save</button>
+        <button class="btn btn-secondary" @onclick="() => editing = null">Cancel</button>
+    </div>
+}
+
+<LoadingSpinner IsLoading="loading" Text="Loading technicians...">
+    @if (technicians.Count == 0 && error is null)
+    {
+        <p id="empty-state" class="text-muted">No technician matches the search.</p>
+    }
+    else
+    {
+        <table class="table table-striped align-middle bg-white" id="technician-table">
+            <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Skills</th><th>Available</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var t in technicians)
+                {
+                    <tr>
+                        <td>@t.DisplayName</td>
+                        <td>@t.Email</td>
+                        <td>@t.PhoneNumber</td>
+                        <td>@string.Join(", ", t.Categories.Select(c => c.Name))</td>
+                        <td><span class="pill @(t.IsAvailable ? "synced-pill" : "status-Cancelled")">@(t.IsAvailable ? "Available" : "Unavailable")</span></td>
+                        <td class="text-end"><button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(t)">Edit</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</LoadingSpinner>
+
+@code {
+    private readonly Debouncer debouncer = new();
+    private IReadOnlyList<TechnicianDto> technicians = [];
+    private IReadOnlyList<CategoryDto> categories = [];
+    private TechnicianDto? editing;
+    private readonly HashSet<Guid> editSkills = [];
+    private string search = "", categoryText = "", availableText = "", editName = "", editPhone = "";
+    private bool loading = true, busy, editAvailable;
+    private string? error, message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Catalog.ListCategoriesAsync(false);
+        categories = list.IsSuccess ? list.Value ?? [] : [];
+        await LoadAsync(CancellationToken.None);
+    }
+
+    private Task OnFilterChanged() => debouncer.RunAsync(LoadAsync);
+
+    private async Task LoadAsync(CancellationToken token)
+    {
+        loading = true;
+        error = null;
+        StateHasChanged();
+        // The filters are passed to the API as query parameters; the SERVER filters.
+        var result = await Catalog.SearchTechniciansAsync(
+            string.IsNullOrWhiteSpace(search) ? null : search,
+            Guid.TryParse(categoryText, out var category) ? category : null,
+            bool.TryParse(availableText, out var available) ? available : null, token);
+        if (token.IsCancellationRequested) return;
+        if (result.IsSuccess) { technicians = result.Value ?? []; } else { technicians = []; error = result.Message; }
+        loading = false;
+    }
+
+    private void StartEdit(TechnicianDto t)
+    {
+        editing = t; editName = t.DisplayName; editPhone = t.PhoneNumber; editAvailable = t.IsAvailable;
+        editSkills.Clear();
+        foreach (var c in t.Categories) editSkills.Add(c.Id);
+        message = error = null;
+    }
+
+    private void ToggleSkill(Guid id, bool on) { if (on) editSkills.Add(id); else editSkills.Remove(id); }
+
+    private async Task SaveAsync()
+    {
+        if (busy || editing is null) return;
+        busy = true; error = message = null;
+        var result = await Catalog.UpdateTechnicianAsync(editing.Id, new TechnicianUpdateInput(editName, editPhone, editAvailable, [.. editSkills]));
+        if (result.IsSuccess) { message = $"{editName} was updated."; editing = null; await LoadAsync(CancellationToken.None); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    public void Dispose() => debouncer.Dispose();
+}

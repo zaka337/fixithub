@@ -1,0 +1,24 @@
+@* The ordered work history of a request and the total minutes. Reused by the resident, coordinator and technician detail pages. *@
+<h5>Work history</h5>
+@if (Updates.Count == 0)
+{
+    <p class="text-muted">No work has been recorded yet.</p>
+}
+else
+{
+    @foreach (var update in Updates.OrderBy(u => u.CreatedAtUtc))
+    {
+        <div class="update-item">
+            <div>@update.Note</div>
+            <div class="req-meta">@update.AuthorName | @update.MinutesSpent min | @update.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</div>
+        </div>
+    }
+
+    <p><strong id="total-minutes">Total: @TotalMinutes minutes</strong></p>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<WorkUpdateDto> Updates { get; set; } = [];
+
+    [Parameter] public int TotalMinutes { get; set; }
+}

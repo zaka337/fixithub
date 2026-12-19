@@ -1,0 +1,185 @@
+@page "/dashboard"
+@attribute [Authorize]
+@inject IRequestReader Reader
+@inject ICatalogApiClient Catalog
+@inject ISessionProvider Session
+@inject SyncStatusState SyncState
+@inject NavigationManager Nav
+
+<PageTitle>Dashboard - FixItHub</PageTitle>
+
+<LoadingSpinner IsLoading="loading" Text="Loading your requests...">
+    <div class="hero stagger">
+        <div class="welcome">
+            <p class="eyebrow" style="color:#98B1AB">@RoleLine</p>
+            <h1>Welcome back, @FirstName</h1>
+            <p>
+                @if (user is not null)
+                {
+                    <span>Signed in as <strong id="dash-user">@user.DisplayName</strong> (<span id="dash-role">@user.Role</span>). </span>
+                }
+                @Headline
+            </p>
+            <div class="d-flex gap-2 flex-wrap">
+                <AuthorizeView Roles="Resident">
+                    <a class="btn btn-primary" href="resident/requests/new"><Icon Name="plus" Size="16" />Report a problem</a>
+                    <a class="btn btn-outline-primary" href="resident/requests">My requests</a>
+                </AuthorizeView>
+                <AuthorizeView Roles="Coordinator">
+                    <a class="btn btn-primary" href="coordinator/requests"><Icon Name="requests" Size="16" />Assign requests</a>
+                    <a class="btn btn-outline-primary" href="coordinator/reports">Reports</a>
+                </AuthorizeView>
+                <AuthorizeView Roles="Technician">
+                    <a class="btn btn-primary" href="technician/requests"><Icon Name="wrench" Size="16" />Open my jobs</a>
+                </AuthorizeView>
+            </div>
+        </div>
+        <div class="big-number">
+            <div>
+                <div class="eyebrow">Open work</div>
+                <div class="stat-value" id="open-work">@openWork</div>
+                <div class="text-muted">requests not yet completed or cancelled</div>
+            </div>
+            <div>
+                <div class="mix-bar" aria-hidden="true">
+                    @foreach (var c in counts.Where(c => c.Count > 0))
+                    {
+                        <i style="flex-grow:@c.Count; background:@Color(c.Label)"></i>
+                    }
+                </div>
+                <div class="mix-legend">
+                    @foreach (var c in counts) { <span style="--c:@Color(c.Label)">@c.Label @c.Count</span> }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (isCached)
+    {
+        <div class="cached-banner" id="cached-banner">
+            <Icon Name="wifi-off" Size="18" />
+            <span>Offline: showing cached data, last synchronized @(lastSynced?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "never"). It may be out of date.</span>
+        </div>
+    }
+
+    <AlertBox Message="@error" Type="warning" />
+
+    @* One-way binding: the numbers below are only displayed; the user cannot edit them. *@
+    <div class="stat-grid stagger">
+        @foreach (var count in counts)
+        {
+            <div class="stat" data-s="@count.Label"><div class="stat-label">@count.Label</div><div class="stat-value" id="count-@count.Label">@count.Count</div></div>
+        }
+        <div class="stat" data-s="Pending">
+            <div class="stat-label">Pending sync</div>
+            <div class="stat-value" id="dash-pending">@SyncState.Pending</div>
+        </div>
+    </div>
+
+    <div class="dash-grid">
+        <div class="panel">
+            <div class="panel-head"><h5>Recent activity</h5><a href="@ListHref" class="small">View all</a></div>
+            @if (recent.Count == 0)
+            {
+                <EmptyState IconName="inbox" Title="No requests yet" Message="New and updated requests will appear here." />
+            }
+            @foreach (var r in recent)
+            {
+                <div class="recent-row" @onclick="() => Open(r.Id)">
+                    <span class="pill status-@r.Status">@r.Status</span>
+                    <div class="r-main"><div class="r-title">@r.Title</div><div class="r-sub">@r.CategoryName | @r.Location</div></div>
+                    <span class="r-sub tabular">@r.CreatedAtUtc.ToLocalTime().ToString("MMM d, HH:mm")</span>
+                </div>
+            }
+        </div>
+
+        <div class="d-grid gap-3">
+            @if (technicians.Count > 0)
+            {
+                <div class="panel">
+                    <div class="panel-head"><h5>Technician availability</h5><a href="coordinator/technicians" class="small">Manage</a></div>
+                    @foreach (var t in technicians)
+                    {
+                        <div class="recent-row" style="cursor:default">
+                            <span class="avatar">@t.DisplayName[..1]</span>
+                            <div class="r-main"><div class="r-title">@t.DisplayName</div><div class="r-sub">@string.Join(", ", t.Categories.Select(c => c.Name))</div></div>
+                            <span class="pill @(t.IsAvailable ? "synced-pill" : "status-Cancelled")">@(t.IsAvailable ? "Available" : "Unavailable")</span>
+                        </div>
+                    }
+                </div>
+            }
+            <div class="panel">
+                <div class="panel-head"><h5>Shortcuts</h5></div>
+                <div class="action-list">
+                    <a class="action-tile" href="sync"><span class="a-ic"><Icon Name="sync" /></span><span><strong>Synchronization</strong><div class="r-sub">@SyncState.Pending pending change(s)</div></span><Icon Name="arrow-right" Class="go" Size="16" /></a>
+                    <AuthorizeView Roles="Resident"><a class="action-tile" href="resident/requests/new"><span class="a-ic"><Icon Name="plus" /></span><span><strong>New request</strong><div class="r-sub">Works offline as a draft</div></span><Icon Name="arrow-right" Class="go" Size="16" /></a></AuthorizeView>
+                    <AuthorizeView Roles="Coordinator"><a class="action-tile" href="coordinator/categories"><span class="a-ic"><Icon Name="folder" /></span><span><strong>Categories</strong><div class="r-sub">Services and skills</div></span><Icon Name="arrow-right" Class="go" Size="16" /></a></AuthorizeView>
+                </div>
+            </div>
+        </div>
+    </div>
+</LoadingSpinner>
+
+@code {
+    private CurrentUserDto? user;
+    private List<CountDto> counts = [];
+    private List<RequestSummaryDto> recent = [];
+    private IReadOnlyList<TechnicianDto> technicians = [];
+    private bool loading = true;
+    private bool isCached;
+    private DateTime? lastSynced;
+    private string? error;
+    private int openWork;
+
+    private string FirstName => user?.DisplayName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+
+    private string RoleLine => user?.Role switch { "Coordinator" => "Operations overview", "Technician" => "Your workspace", _ => "Your home" };
+
+    private string Headline => user?.Role switch
+    {
+        "Coordinator" => $"{counts.FirstOrDefault(c => c.Label == "Submitted")?.Count ?? 0} request(s) are waiting for an assignment.",
+        "Technician" => $"You have {counts.FirstOrDefault(c => c.Label == "Assigned")?.Count ?? 0} job(s) to start and {counts.FirstOrDefault(c => c.Label == "InProgress")?.Count ?? 0} in progress.",
+        _ => "Follow your maintenance requests from report to repair.",
+    };
+
+    private string ListHref => user?.Role switch { "Coordinator" => "coordinator/requests", "Technician" => "technician/requests", _ => "resident/requests" };
+
+    private static string Color(string status) => status switch
+    {
+        "Submitted" => "var(--fx-info)", "Assigned" => "var(--fx-warning)", "InProgress" => "var(--fx-accent)",
+        "Completed" => "var(--fx-success)", _ => "var(--fx-ink-faint)",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        user = await Session.GetCurrentUserAsync();
+        // The counts are computed from the role-scoped request list, so they also work from the offline copy (marked as cached).
+        var result = await Reader.SearchAsync(new RequestQuery());
+        if (result.IsSuccess && result.Value is not null)
+        {
+            isCached = result.Value.IsCached;
+            SyncState.ReportApiReachable(!isCached); // a read served from the offline copy means the API did not answer
+            lastSynced = result.Value.LastSyncedUtc;
+            counts = [.. Enum.GetValues<RequestStatus>().Select(s => new CountDto(s.ToString(), result.Value.Items.Count(i => i.Status == s)))];
+            recent = [.. result.Value.Items.OrderByDescending(i => i.CreatedAtUtc).Take(5)];
+        }
+        else
+        {
+            error = result.Message;
+            counts = [.. Enum.GetValues<RequestStatus>().Select(s => new CountDto(s.ToString(), 0))];
+        }
+
+        openWork = counts.Where(c => c.Label is "Submitted" or "Assigned" or "InProgress").Sum(c => c.Count);
+
+        if (user?.Role == "Coordinator")
+        {
+            var techs = await Catalog.SearchTechniciansAsync(null, null, null);
+            if (techs.IsSuccess && techs.Value is not null) technicians = techs.Value;
+        }
+
+        await SyncState.RefreshAsync();
+        loading = false;
+    }
+
+    private void Open(Guid id) => Nav.NavigateTo(user?.Role == "Technician" ? $"technician/requests/{id}" : $"requests/{id}");
+}

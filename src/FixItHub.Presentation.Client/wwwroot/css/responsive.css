@@ -1,0 +1,37 @@
+/* Breakpoints: laptop, tablet, phone. The sidebar turns into an off-canvas drawer below 960px. */
+@media (max-width: 1100px) {
+    .hero, .dash-grid { grid-template-columns: minmax(0, 1fr); }
+    .filter-bar { grid-template-columns: 1fr 1fr; }
+    .filter-bar .search-field { grid-column: 1 / -1; }
+}
+@media (max-width: 960px) {
+    .shell { grid-template-columns: 1fr; }
+    .side { position: fixed; inset: 0 auto 0 0; width: min(290px, 86vw); transform: translateX(-102%); transition: transform var(--t-slow) var(--ease); box-shadow: var(--shadow-3); }
+    .shell.nav-open .side { transform: none; }
+    .shell.nav-open .scrim { display: block; position: fixed; inset: 0; background: rgba(20, 45, 42, .45); z-index: 25; animation: fade-in var(--t-med) both; }
+    .menu-toggle { display: grid; }
+    .topbar { padding: 0 var(--sp-4); gap: var(--sp-3); }
+    .content { padding: var(--sp-5) var(--sp-4) var(--sp-7); }
+    .auth-wrap { grid-template-columns: 1fr; }
+    .auth-visual { display: none; }
+    .auth-card .brand-lockup { display: flex; }
+    .user-chip .user-name, .user-chip .role-pill { display: none; }
+    .user-chip { padding-left: 0; border-left: 0; }
+    .sync-badge .when, .sync-badge .conn-online { display: none; }
+    .signout-btn { font-size: 0; gap: 0; padding: .5rem; }
+    .crumbs { min-width: 0; text-overflow: ellipsis; }
+}
+@media (max-width: 640px) {
+    h1 { font-size: 1.6rem; }
+    .filter-bar { grid-template-columns: 1fr; }
+    .sync-badge .when { display: none; }
+    .stat-value { font-size: 1.7rem; } .stat-hero .stat-value, .big-number .stat-value { font-size: 2.6rem; }
+    .welcome { padding: var(--sp-5); }
+    .bar-row { grid-template-columns: 96px 1fr 36px; }
+    .data-table thead { display: none; }
+    .data-table, .data-table tbody, .data-table tr, .data-table td { display: block; width: 100%; }
+    .data-table tr { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--fx-line); }
+    .data-table td { border: 0 !important; padding: .15rem 0 !important; }
+    .row-actions { justify-content: flex-start; margin-top: .4rem; }
+    .btn, .form-control, .form-select { min-height: 44px; }
+}

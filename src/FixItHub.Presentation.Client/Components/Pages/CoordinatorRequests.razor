@@ -1,0 +1,189 @@
+@page "/coordinator/requests"
+@attribute [Authorize(Roles = "Coordinator")]
+@implements IDisposable
+@inject IRequestReader Reader
+@inject IRequestWorkflow Workflow
+@inject ICatalogApiClient Catalog
+@inject NavigationManager Nav
+
+<PageTitle>All requests - FixItHub</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>All requests</h1>
+        <p class="lead-muted">Assign an eligible technician to a Submitted request. Only an available technician with the right skill is offered.</p>
+    </div>
+    <span class="d-flex align-items-center gap-2 flex-wrap">
+        @if (source is not null) { <DataSourceBadge Source="source.Value" RetrievedAtUtc="retrievedAt" IsStale="isStale" /> }
+        <button class="btn btn-sm btn-outline-secondary" id="refresh-button" disabled="@loading" @onclick="() => LoadAsync(CancellationToken.None, true)">Refresh</button>
+        <span class="pill status-Submitted tabular">@items.Count shown</span>
+    </span>
+</div>
+
+<div class="filter-bar">
+    <div class="search-field"><Icon Name="search" Size="16" /><input class="form-control" id="search-box" placeholder="Search title or location" @bind="search" @bind:event="oninput" @bind:after="OnFilterChanged" /></div>
+    <select class="form-select" id="filter-status" @bind="statusText" @bind:after="OnFilterChanged">
+        <option value="">All statuses</option>
+        @foreach (var s in Enum.GetValues<RequestStatus>()) { <option value="@s">@s</option> }
+    </select>
+    <select class="form-select" id="filter-category" @bind="categoryText" @bind:after="OnFilterChanged">
+        <option value="">All categories</option>
+        @foreach (var c in categories) { <option value="@c.Id">@c.Name</option> }
+    </select>
+    <select class="form-select" id="filter-priority" @bind="priorityText" @bind:after="OnFilterChanged">
+        <option value="">Any priority</option>
+        @foreach (var p in Enum.GetValues<RequestPriority>()) { <option value="@p">@p</option> }
+    </select>
+</div>
+
+<AlertBox Message="@message" Type="success" />
+<AlertBox Message="@error" Type="danger" />
+
+<LoadingSpinner IsLoading="loading" Text="Loading requests...">
+    @if (items.Count == 0 && error is null)
+    {
+        <EmptyState id="empty-state" IconName="search" Title="No requests match" Message="Try a different search or clear a filter." />
+    }
+    else if (items.Count > 0)
+    {
+        <div class="panel panel-flush">
+            <table class="table data-table table-hover" id="requests-table">
+                <thead><tr><th>Request</th><th>Resident</th><th>Priority</th><th>Status</th><th>Technician</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                    @foreach (var item in items)
+                    {
+                        <tr class="req-row" @onclick="() => Open(item.Id)">
+                            <td><div class="t-title">@item.Title</div><div class="t-sub">@item.CategoryName | @item.Location | @item.CreatedAtUtc.ToLocalTime().ToString("MMM d, HH:mm")</div></td>
+                            <td>@item.ResidentName</td>
+                            <td><span class="pill prio-@item.Priority">@item.Priority</span></td>
+                            <td><span class="pill status-@item.Status">@item.Status</span></td>
+                            <td>@(item.TechnicianName ?? "Unassigned")</td>
+                            <td @onclick:stopPropagation>
+                                <div class="row-actions">
+                                    @if (item.Status is RequestStatus.Submitted or RequestStatus.Assigned)
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary assign-button" @onclick="() => StartAssignAsync(item)">@(item.Status == RequestStatus.Submitted ? "Assign" : "Reassign")</button>
+                                    }
+                                    @if (item.Status == RequestStatus.Submitted)
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => pendingCancel = item">Cancel</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</LoadingSpinner>
+
+@if (assigning is not null)
+{
+    <div class="drawer-backdrop" @onclick="() => assigning = null"></div>
+    <aside class="drawer" id="assign-panel" aria-label="Assign technician">
+        <div class="drawer-head">
+            <div>
+                <p class="eyebrow mb-1">@(assigning.Status == RequestStatus.Submitted ? "Assign technician" : "Reassign technician")</p>
+                <h3>@assigning.Title</h3>
+            </div>
+            <button class="btn btn-ghost btn-sm" aria-label="Close" @onclick="() => assigning = null"><Icon Name="x" Size="18" /></button>
+        </div>
+        <dl class="detail-grid">
+            <dt>Category</dt><dd>@assigning.CategoryName</dd>
+            <dt>Priority</dt><dd><span class="pill prio-@assigning.Priority">@assigning.Priority</span></dd>
+            <dt>Status</dt><dd><span class="pill status-@assigning.Status">@assigning.Status</span></dd>
+            <dt>Location</dt><dd>@assigning.Location</dd>
+            <dt>Resident</dt><dd>@assigning.ResidentName</dd>
+        </dl>
+        <div>
+            <h5>Eligible technicians</h5>
+            <LoadingSpinner IsLoading="loadingTechnicians" Text="Loading eligible technicians...">
+                <TechnicianPicker Options="eligible" Selected="selected" OnSelected="id => selected = id" />
+            </LoadingSpinner>
+        </div>
+        <div class="d-flex gap-2 mt-auto">
+            <button class="btn btn-primary flex-grow-1" id="confirm-assign" disabled="@(busy || selected is null)" @onclick="AssignAsync">
+                @if (busy) { <Icon Name="sync" Size="16" Class="spin" /> }
+                Assign technician
+            </button>
+            <button class="btn btn-outline-secondary" @onclick="() => assigning = null">Close</button>
+        </div>
+    </aside>
+}
+
+<ConfirmDialog Visible="pendingCancel is not null" Title="Cancel this request?" Message="@($"'{pendingCancel?.Title}' will be marked as Cancelled.")"
+               OnConfirmed="CancelAsync" OnCancelled="() => pendingCancel = null" />
+
+@code {
+    private readonly Debouncer debouncer = new();
+    private IReadOnlyList<RequestSummaryDto> items = [];
+    private IReadOnlyList<CategoryDto> categories = [];
+    private IReadOnlyList<TechnicianOptionDto> eligible = [];
+    private RequestSummaryDto? assigning, pendingCancel;
+    private Guid? selected;
+    private string search = "", statusText = "", categoryText = "", priorityText = "";
+    private bool loading = true, loadingTechnicians, busy;
+    private string? error, message;
+    private DataSource? source;
+    private DateTime? retrievedAt;
+    private bool isStale;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var list = await Catalog.ListCategoriesAsync(false);
+        categories = list.IsSuccess ? list.Value ?? [] : [];
+        await LoadAsync(CancellationToken.None);
+    }
+
+    private Task OnFilterChanged() => debouncer.RunAsync(token => LoadAsync(token));
+
+    private async Task LoadAsync(CancellationToken token, bool forceRefresh = false)
+    {
+        loading = true;
+        error = null;
+        StateHasChanged();
+        var result = await Reader.SearchAsync(new RequestQuery(
+            string.IsNullOrWhiteSpace(search) ? null : search,
+            Enum.TryParse<RequestStatus>(statusText, out var status) ? status : null,
+            Guid.TryParse(categoryText, out var category) ? category : null,
+            Enum.TryParse<RequestPriority>(priorityText, out var priority) ? priority : null), token, new ReadOptions(forceRefresh));
+        if (token.IsCancellationRequested) return;
+        if (result.IsSuccess && result.Value is not null) { items = result.Value.Items; source = result.Value.Source; retrievedAt = result.Value.RetrievedAtUtc; isStale = result.Value.IsStale; } else { items = []; error = result.Message; }
+        loading = false;
+    }
+
+    private async Task StartAssignAsync(RequestSummaryDto item)
+    {
+        assigning = item; selected = null; message = error = null;
+        loadingTechnicians = true;
+        var result = await Catalog.ListEligibleTechniciansAsync(item.CategoryId);
+        eligible = result.IsSuccess ? result.Value ?? [] : [];
+        if (!result.IsSuccess) error = result.Message;
+        loadingTechnicians = false;
+    }
+
+    private async Task AssignAsync()
+    {
+        if (busy || assigning is null || selected is not { } technician) return;
+        busy = true; error = message = null;
+        var result = await Workflow.AssignAsync(assigning.Id, technician);
+        if (result.IsSuccess) { message = $"'{assigning.Title}' was assigned."; assigning = null; await LoadAsync(CancellationToken.None); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private async Task CancelAsync()
+    {
+        var target = pendingCancel;
+        pendingCancel = null;
+        if (target is null || busy) return;
+        busy = true; error = message = null;
+        var result = await Workflow.CancelAsync(target.Id);
+        if (result.IsSuccess) { message = $"'{target.Title}' was cancelled."; await LoadAsync(CancellationToken.None); } else { error = $"{result.StatusCode}: {result.Message}"; }
+        busy = false;
+    }
+
+    private void Open(Guid id) => Nav.NavigateTo($"requests/{id}");
+
+    public void Dispose() => debouncer.Dispose();
+}

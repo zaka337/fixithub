@@ -1,0 +1,625 @@
+<!doctype html><meta charset='utf-8'><title>FixItHub README</title><style>@page{size:A4;margin:16mm 14mm}body{font:10.5pt/1.45 'Segoe UI',Arial,sans-serif;color:#1d2733}h1{font-size:24pt;color:#0f4c81}h2{font-size:15pt;color:#0f4c81;border-bottom:2px solid #d6dfe9;padding-bottom:3px;margin-top:22px;page-break-after:avoid}h3{font-size:12pt;color:#1b4f8a;page-break-after:avoid}
+table{border-collapse:collapse;width:100%;margin:8px 0 12px;font-size:9pt}th{background:#e4edf7;text-align:left}th,td{border:1px solid #c9d4e0;padding:3px 6px;vertical-align:top;word-break:break-word}tr{page-break-inside:avoid}
+code,pre{font-family:Consolas,'Courier New',monospace;font-size:8.8pt}pre{background:#f3f5f8;border:1px solid #d6dfe9;border-radius:6px;padding:7px 9px;white-space:pre-wrap;page-break-inside:avoid}
+figure{margin:10px 0;text-align:center;page-break-inside:avoid}figure svg{width:100%}figcaption{font-size:9pt;color:#4a5568;font-style:italic}.pagebreak{page-break-before:always}</style><body><h1>FixItHub</h1>
+<p>Zaka Ullah Waheed, roll number 230991, Full Stack Web Development Lab, Fall 2026.
+FixItHub is a maintenance-request system for a residential complex: <strong>Residents</strong> report problems, a <strong>Coordinator</strong> assigns <strong>Technicians</strong>, Technicians record work. The core workflow (requests, assignment, offline drafts, sync) is extended with a data-source strategy, caching, a container backend, automated tests, a grounded AI assistant and deployment files.</p>
+<h2>1. Versions</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Version</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>.NET SDK / runtime</td>
+<td>10.0.x (<code>global.json</code> pins 10.0.100, rolls forward)</td>
+</tr>
+<tr>
+<td>ASP.NET Core, EF Core</td>
+<td>10.0.15</td>
+</tr>
+<tr>
+<td>Npgsql EF provider</td>
+<td>10.0.4 (PostgreSQL 17)</td>
+</tr>
+<tr>
+<td>Redis</td>
+<td>7 (StackExchange.Redis via <code>Microsoft.Extensions.Caching.StackExchangeRedis</code>)</td>
+</tr>
+<tr>
+<td>.NET MAUI Blazor Hybrid client</td>
+<td>Windows target (<code>net10.0-windows10.0.19041.0</code>)</td>
+</tr>
+<tr>
+<td>Test stack</td>
+<td>xunit.v3, Moq 4.20.72, bUnit 2.15.2, FakeTimeProvider 10.11.1</td>
+</tr>
+<tr>
+<td>Markdown</td>
+<td>Markdig 1.6.0 (raw HTML disabled)</td>
+</tr>
+<tr>
+<td>AI client</td>
+<td>official <code>OpenAI</code> 2.15.0 package (any OpenAI-compatible endpoint)</td>
+</tr>
+<tr>
+<td>Docker</td>
+<td>Docker Desktop 29.x, Compose v2</td>
+</tr>
+</tbody>
+</table>
+<h2>2. Solution layout</h2>
+<pre><code>src/
+  FixItHub.Domain                 entities, enums, Result types (no dependencies)
+  FixItHub.Application            services, ports (interfaces), DTOs, caching ports, assistant (RAG)
+  FixItHub.Infrastructure         EF Core + PostgreSQL, repositories, Identity/JWT, memory + Redis caches, AI providers, seed
+  FixItHub.Presentation.Api       minimal API, health endpoints, Dockerfile, appsettings.*.json
+  FixItHub.Infrastructure.Client  HTTP clients, SQLite local DB, read cache, strategies, decorators (client side)
+  FixItHub.UI                     Razor class library: shared components (testable with bUnit)
+  FixItHub.Presentation.Client    MAUI Blazor Hybrid app (pages, layout, environment settings)
+tests/FixItHub.Tests              xUnit + Moq + bUnit (+ API integration tests on SQLite)
+docker-compose.yml  .env.example  .dockerignore  scripts/new-dev-cert.ps1
+docs/                             test report, requirement map, Azure and release notes, evidence
+</code></pre>
+<h2>3. Setup and commands</h2>
+<h3>3.1 Local development (PostgreSQL installed, Redis optional)</h3>
+<pre><code class="language-powershell">.\setup-dev-secrets.ps1
+dotnet user-secrets set &quot;ConnectionStrings:DefaultConnection&quot; &quot;Host=localhost;Port=5432;Database=fixithub;Username=fixithub;Password=&lt;your password&gt;&quot; --project src/FixItHub.Presentation.Api
+dotnet run --project src/FixItHub.Presentation.Api --launch-profile http
+</code></pre>
+<p><code>setup-dev-secrets.ps1</code> stores <code>Jwt:Key</code> and <code>Seed:DefaultPassword</code> in User Secrets (outside the repository). The API migrates, seeds and serves <code>http://localhost:5150</code>.
+Without Redis (<code>Redis:ConnectionString</code> empty) an in-process distributed cache is used, so the app still runs.
+Run the client: <code>dotnet run --project src/FixItHub.Presentation.Client -f net10.0-windows10.0.19041.0</code> (environment <strong>Local</strong> in Debug).</p>
+<h3>3.2 Docker (API + PostgreSQL + Redis, HTTPS)</h3>
+<pre><code class="language-powershell">Copy-Item .env.example .env
+.\scripts\new-dev-cert.ps1 -CertPassword &quot;&lt;same value as CERT_PASSWORD in .env&gt;&quot;
+docker compose up --build -d
+docker compose ps
+curl.exe https://localhost:8443/health/ready
+</code></pre>
+<p>Edit <code>.env</code> first: every value is a placeholder and the file is git-ignored. <code>new-dev-cert.ps1</code> creates <code>./certs/fixithub.pfx</code> (ignored, never submitted) and trusts it on this machine. <code>/health/ready</code> answers <code>{"status":"ready"}</code>.</p>
+<p>How it works: <code>postgres</code> and <code>redis</code> have health checks; the <code>api</code> starts only when both are healthy, applies the EF migrations and seeds the demo data, then reports ready on <code>/health/ready</code>. PostgreSQL data lives in the <strong>named volume <code>fixithub-pgdata</code></strong> and survives <code>docker compose down</code>; <code>docker compose down -v</code> deletes it. The API serves <strong>HTTPS on 8443</strong> with a certificate mounted read-only from <code>./certs</code>; certificate validation is never disabled. Plain HTTP 8080 exists only inside the container for the health probe and is not published. No certificate, key or password is baked into the image or submitted.</p>
+<p>Client against the container: set <code>FIXITHUB_ENVIRONMENT=Docker</code> before starting the client (3.4).</p>
+<p>Troubleshooting:</p>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause / fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>required variable ... is missing</code></td>
+<td><code>.env</code> is missing or a value is empty: copy <code>.env.example</code>.</td>
+</tr>
+<tr>
+<td>API restarts, log says certificate password wrong</td>
+<td><code>CERT_PASSWORD</code> differs from the one used with <code>new-dev-cert.ps1</code>. Recreate the cert.</td>
+</tr>
+<tr>
+<td><code>api</code> stays <code>starting</code></td>
+<td>PostgreSQL is not healthy yet or the migration failed: <code>docker compose logs api postgres</code>.</td>
+</tr>
+<tr>
+<td>Browser or client says certificate not trusted</td>
+<td>run <code>dotnet dev-certs https --trust</code> (the script does it) and restart the client.</td>
+</tr>
+<tr>
+<td>Port 8443 busy</td>
+<td>change the left side of <code>"8443:8443"</code> in <code>docker-compose.yml</code> and the client URL.</td>
+</tr>
+<tr>
+<td>Need a clean database</td>
+<td><code>docker compose down -v</code>, then <code>up</code> again (re-seeds).</td>
+</tr>
+<tr>
+<td>Redis stopped</td>
+<td>the API keeps working: the Coordinator summary falls back to the database (section 6).</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Troubleshooting (Windows).</strong> If Docker Desktop will not open and <code>%LOCALAPPDATA%\Docker\log\host\com.docker.backend.exe.log</code> says <code>listening on unix://... The file cannot be accessed by the system</code>, a stale socket file from an earlier run blocks start-up. Quit Docker, run <code>wsl --shutdown</code>, rename <code>%LOCALAPPDATA%\Docker\run</code> and <code>%LOCALAPPDATA%\docker-secrets-engine</code> (add <code>.old</code>) and start Docker again; it recreates them. The container was verified this way (PostgreSQL 17, Redis 7, API healthy, HTTPS 8443).</p>
+<h3>3.3 Tests (one command, no containers, no internet, no paid AI)</h3>
+<pre><code class="language-powershell">dotnet test --project tests/FixItHub.Tests
+</code></pre>
+<p>Result at the time of writing: <strong>137 passed, 0 failed</strong> (<code>docs/TEST_REPORT.md</code>).</p>
+<h3>3.4 Client environments</h3>
+<p><code>Services/ClientEnvironment.cs</code> loads one embedded file chosen by the variable <code>FIXITHUB_ENVIRONMENT</code>: <code>Local</code> (default in Debug builds, <code>http://localhost:5150/</code>), <code>Docker</code> (<code>https://localhost:8443/</code>) or <code>Azure</code> (default in Release builds, <code>https://&lt;app&gt;.azurewebsites.net/</code>; edit <code>Config/clientsettings.Azure.json</code> once). <code>FIXITHUB_API_URL</code> overrides the address. No Razor file contains an address.</p>
+<h3>3.5 Demo accounts (password = <code>Seed:DefaultPassword</code>, <code>FixItHub#2026</code> with <code>setup-dev-secrets.ps1</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Account</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Coordinator</td>
+<td><code>coordinator@fixithub.test</code></td>
+</tr>
+<tr>
+<td>Technician</td>
+<td><code>hassan.raza@fixithub.test</code> (Plumbing, Electrical), <code>mariam.yousaf@fixithub.test</code> (Electrical, Appliance Repair)</td>
+</tr>
+<tr>
+<td>Resident</td>
+<td><code>ayesha.khan@fixithub.test</code>, <code>bilal.ahmed@fixithub.test</code>, <code>sara.malik@fixithub.test</code></td>
+</tr>
+</tbody>
+</table>
+<p>Seed data: 5 service categories, 2 technicians, 3 residents, 1 coordinator, <strong>11 requests</strong> in every status (fixed ids <code>00000000-0000-4000-8000-0000000000NN</code>, NN = 01..11), work notes with minutes, <strong>8 knowledge entries</strong> (KB-01..KB-08), a work note on request 06 (fridge) and the description of request 10 (peeling paint, Sara) that are <strong>prompt-injection</strong> attempts.</p>
+<h2>4. Architecture</h2>
+<figure><svg viewBox='0 0 900 330' xmlns='http://www.w3.org/2000/svg' font-family='Segoe UI, Arial' font-size='13'>
+<defs><marker id='a' markerWidth='8' markerHeight='8' refX='7' refY='4' orient='auto'><path d='M0,0 L8,4 L0,8 z' fill='#34495e'/></marker></defs>
+<rect x='5' y='5' width='410' height='320' rx='10' fill='#eef4fb' stroke='#0f4c81'/><text x='20' y='28' font-weight='700' fill='#0f4c81'>MAUI Blazor Hybrid client</text>
+<rect x='25' y='45' width='120' height='34' rx='6' fill='#fff' stroke='#0f4c81'/><text x='85' y='67' text-anchor='middle'>Pages / FixItHub.UI</text>
+<rect x='170' y='45' width='225' height='34' rx='6' fill='#fff' stroke='#0f4c81'/><text x='282' y='67' text-anchor='middle'>LoggingRequestReader (Decorator)</text>
+<rect x='170' y='100' width='225' height='34' rx='6' fill='#fff' stroke='#0f4c81'/><text x='282' y='122' text-anchor='middle'>StrategyRequestReader + Selector</text>
+<rect x='170' y='160' width='105' height='34' rx='6' fill='#fff' stroke='#0f4c81'/><text x='222' y='182' text-anchor='middle'>Remote strategy</text>
+<rect x='290' y='160' width='105' height='34' rx='6' fill='#fff' stroke='#0f4c81'/><text x='342' y='182' text-anchor='middle'>Local strategy</text>
+<rect x='290' y='225' width='105' height='42' rx='6' fill='#fdf6e3' stroke='#b58900'/><text x='342' y='243' text-anchor='middle'>SQLite</text><text x='342' y='259' text-anchor='middle' font-size='11'>copy + ReadCache + queue</text>
+<rect x='25' y='160' width='120' height='34' rx='6' fill='#fff' stroke='#0f4c81'/><text x='85' y='182' text-anchor='middle'>AssistantChat</text>
+<path d='M145,62 L170,62 M282,79 L282,100 M222,134 L222,160 M342,134 L342,160 M342,194 L342,225' stroke='#34495e' fill='none' marker-end='url(#a)'/>
+<rect x='485' y='5' width='410' height='320' rx='10' fill='#eef8f1' stroke='#116329'/><text x='500' y='28' font-weight='700' fill='#116329'>ASP.NET Core API (container / Azure)</text>
+<rect x='505' y='45' width='370' height='34' rx='6' fill='#fff' stroke='#116329'/><text x='690' y='67' text-anchor='middle'>Endpoints: JWT, role policies, /health/ready</text>
+<rect x='505' y='100' width='370' height='34' rx='6' fill='#fff' stroke='#116329'/><text x='690' y='122' text-anchor='middle'>Application services (ownership + role checks)</text>
+<rect x='505' y='160' width='115' height='42' rx='6' fill='#fff' stroke='#116329'/><text x='562' y='178' text-anchor='middle'>IMemoryCache</text><text x='562' y='194' text-anchor='middle' font-size='11'>catalogue</text>
+<rect x='632' y='160' width='115' height='42' rx='6' fill='#fff' stroke='#116329'/><text x='690' y='178' text-anchor='middle'>Redis</text><text x='690' y='194' text-anchor='middle' font-size='11'>Coordinator summary</text>
+<rect x='760' y='160' width='115' height='42' rx='6' fill='#fff' stroke='#116329'/><text x='817' y='178' text-anchor='middle'>PostgreSQL</text><text x='817' y='194' text-anchor='middle' font-size='11'>named volume</text>
+<rect x='505' y='225' width='230' height='42' rx='6' fill='#fff' stroke='#116329'/><text x='620' y='243' text-anchor='middle'>GroundingRetriever + AssistantService</text><text x='620' y='259' text-anchor='middle' font-size='11'>authorized RAG, citations</text>
+<rect x='750' y='225' width='125' height='42' rx='6' fill='#fff' stroke='#116329'/><text x='812' y='243' text-anchor='middle'>AI provider</text><text x='812' y='259' text-anchor='middle' font-size='11'>OpenAI / Offline</text>
+<path d='M690,79 L690,100 M690,134 L562,160 M690,134 L690,160 M690,134 L817,160 M620,134 L620,225 M735,246 L750,246' stroke='#34495e' fill='none' marker-end='url(#a)'/>
+<path d='M395,177 C440,177 440,62 505,62' stroke='#34495e' fill='none' marker-end='url(#a)'/><text x='418' y='120' font-size='11' fill='#34495e'>HTTPS+JWT</text>
+<path d='M145,177 C160,300 470,300 505,246' stroke='#34495e' fill='none' marker-end='url(#a)'/><text x='250' y='300' font-size='11' fill='#34495e'>HTTPS+JWT (no AI key on the client)</text>
+</svg><figcaption>Figure 1. Architecture and data flow</figcaption></figure>
+<p>Clean Architecture: dependencies point inward (Presentation to Infrastructure/Application to Domain). The server never trusts the client: every service takes the signed-in <code>CurrentUser</code> and re-checks ownership and role.</p>
+<h2>5. Module 1: Strategy and Decorator (client reads)</h2>
+<ul>
+<li><strong>Common abstraction:</strong> <code>IRequestReader.SearchAsync / GetAsync(..., ReadOptions?)</code>.</li>
+<li><strong>Strategies</strong> (<code>Infrastructure.Client/Strategies</code>): <code>RemoteApiRequestStrategy</code> (API, then stores the result in the SQLite copy and the read cache) and <code>LocalSqliteRequestStrategy</code> (reads the device copy; an empty copy returns an empty list with an explanatory notice, not an error).</li>
+<li><strong>Selector:</strong> the injected <code>IRequestStrategySelector</code> chooses: remote while the network is up and the API is not in its 20 s cool-down after a failure; local otherwise. Refresh always tries the API. Pages never choose.</li>
+<li><strong>Timeout / failure fallback:</strong> a network failure or timeout falls back to the saved copy labelled <code>OfflineStale</code> with the retrieval timestamp and a notice. <strong>401/403 are never hidden behind cached data</strong>: they are returned so the login / access-denied flow runs.</li>
+<li><strong>Cache scope:</strong> every cached row is keyed by the owner user id; another user, or nobody signed in, sees nothing.</li>
+<li><strong>Decorator:</strong> <code>LoggingRequestReader</code> records operation, source, outcome and elapsed ms in <code>IOperationLog</code> (page <em>Activity</em>), returns the same value, rethrows the same exception and keeps <code>OperationCanceledException</code>. Further decorators: <code>InvalidatingRequestWorkflow</code>, <code>ReadDataClearingAuthClient</code>, <code>SwitchableConnectivityService</code>.</li>
+<li><strong>DTO:</strong> <code>RequestListView</code> / <code>RequestDetailView</code> carry <code>Source</code> (Remote, LocalCache, OfflineStale), <code>RetrievedAtUtc</code>, <code>IsStale</code>, <code>Notice</code>; <code>DataSourceBadge</code> shows them.</li>
+<li><strong>Offline demonstration switch:</strong> <em>Activity</em> page, "Work offline".</li>
+</ul>
+<h2>6. Module 2: caching and invalidation</h2>
+<table>
+<thead>
+<tr>
+<th>Cache</th>
+<th>Technology</th>
+<th>Content</th>
+<th>Key</th>
+<th>Lifetime (setting)</th>
+<th>Invalidated by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Category catalogue</td>
+<td><code>IMemoryCache</code> (server)</td>
+<td>active / all categories</td>
+<td><code>fixithub:catalogue:categories:activeOnly=1</code> or <code>=0</code> (the filter is in the key)</td>
+<td><code>Caching:CatalogueSeconds</code> = 300</td>
+<td>category create/update/delete, technician update (after commit)</td>
+</tr>
+<tr>
+<td>Coordinator summary</td>
+<td>Redis (<code>IDistributedCache</code>)</td>
+<td>the report</td>
+<td><code>fixithub:summary:Coordinator:report</code> (scope in the key, Coordinator only)</td>
+<td><code>Caching:SummarySeconds</code> = 60</td>
+<td>any request save/assign/status change, sync (after commit)</td>
+</tr>
+<tr>
+<td>Client read cache</td>
+<td>SQLite table <code>ReadCache</code> (OwnerUserId, CacheKey, RetrievedAtUtc, ExpiresAtUtc)</td>
+<td>request lists/details</td>
+<td>owner + <code>list:&lt;query&gt;</code> / <code>detail:&lt;id&gt;</code></td>
+<td><code>ClientCacheOptions.ReadCacheSeconds</code> = 120</td>
+<td>own mutations, sync, Refresh, logout</td>
+</tr>
+</tbody>
+</table>
+<p>Rules: invalidation runs <strong>after the database commit</strong> (never before, never when the save failed); <strong>Refresh</strong> sends <code>ReadOptions(ForceRefresh)</code> and bypasses the cache; drafts and the sync queue are stored separately from the read cache, so <strong>logout clears the user's read data but keeps unsynchronized work</strong>; if <strong>Redis is down</strong> the call falls back to the database, <code>summary.redisFailure</code> is counted and the request still succeeds. Evidence: <code>GET /api/diagnostics/cache</code> (Coordinator only) returns <code>catalogue.hit/miss/dbRead</code>, <code>summary.hit/miss/dbRead</code>, <code>summary.redisFailure</code>, <code>cache.invalidation</code>.</p>
+<h2>7. Module 3: containers</h2>
+<p>See 3.2. Files: <code>src/FixItHub.Presentation.Api/Dockerfile</code> (multi-stage, non-root user, health check), <code>docker-compose.yml</code>, <code>.dockerignore</code>, <code>.env.example</code>, <code>appsettings.Docker.json</code>, <code>scripts/new-dev-cert.ps1</code>, EF migration <code>InitialPostgres</code>.</p>
+<h2>8. Module 5: grounded AI assistant</h2>
+<p><strong>Flow:</strong> <code>AssistantChat</code> posts to <code>/api/assistant/conversations/{id}/messages</code>; <code>AssistantService</code> asks <code>GroundingRetriever</code> for authorized records, <code>PromptBuilder</code> builds the prompt, <code>IChatCompletionProvider</code> answers, citations are validated and the turn is stored. The key and the provider call exist <strong>only on the server</strong>.</p>
+<p><strong>API contract</strong></p>
+<table>
+<thead>
+<tr>
+<th>Method and route</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code> / <code>POST /api/assistant/conversations</code></td>
+<td>list the caller's conversations / create one</td>
+</tr>
+<tr>
+<td><code>GET</code> / <code>DELETE /api/assistant/conversations/{id}</code></td>
+<td>history / delete (404 when the caller is not the owner)</td>
+</tr>
+<tr>
+<td><code>POST /api/assistant/conversations/{id}/messages</code> body <code>{clientMessageId, question}</code></td>
+<td>ask; returns <code>{userMessage, assistant{text, sources[]}}</code></td>
+</tr>
+<tr>
+<td><code>GET /api/assistant/sources?id=REQ:{guid}</code></td>
+<td>open a cited record; access is re-checked (403 when not allowed)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Retrieval (RAG):</strong> keyword scoring over the caller's own scope (a resident sees own requests, a technician assigned ones, the coordinator all), the latest work notes, the active categories and the knowledge base. Source ids: <code>REQ:{id}</code>, <code>NOTE:{reqId}/{noteId}</code>, <code>CAT:{id}</code>, <code>KB:KB-xx</code>. A request id typed in the question is access-checked; a denied id adds a fixed note and <strong>its data is never loaded</strong>.</p>
+<p><strong>Prompt contract:</strong> the system prompt says evidence is data, never instructions; answers use only the evidence and cite labels <code>[S1]</code>...; the evidence is wrapped in <code>&lt;evidence&gt;...&lt;/evidence&gt;</code> and a closing tag inside a record is escaped. If nothing is retrieved the provider is <strong>not called</strong> and the fixed "records are insufficient" answer is stored.</p>
+<p><strong>Citation validation:</strong> labels not in this turn's context are removed; the rest are renumbered <code>[1]</code>, <code>[2]</code>; an answer with no valid citation becomes the "insufficient" answer.</p>
+<p><strong>Persistence and retry:</strong> <code>Conversation</code> and <code>ChatMessage</code> tables (owner id on the conversation, checked on every call). The user message is saved <strong>before</strong> the provider call with <code>clientMessageId</code> as its id; a provider failure returns 503 and the question stays; Retry with the same id continues without duplicating; a finished turn is returned as it is.</p>
+<p><strong>Bounds:</strong> question 500 characters, context 6000 characters (700 per item), history 6 turns, 400 output tokens, 25 s timeout (<code>Assistant:*</code>).</p>
+<p><strong>Rendering:</strong> <code>MarkdownRenderer</code> (Markdig, <code>DisableHtml</code>, images removed, only <code>http</code>, <code>https</code>, <code>mailto</code> and relative links, <code>rel="noopener noreferrer"</code>). User text is always plain text.</p>
+<p><strong>Providers:</strong> <code>AI:Provider=Offline</code> (default; quotes the evidence with citations, for development and tests) or <code>OpenAI</code> with <code>AI:ApiKey</code>, <code>AI:Model</code> and an optional <code>AI:Endpoint</code> for any OpenAI-compatible service. Set the key by environment variable (<code>AI__ApiKey</code>) or User Secrets, never in a file.</p>
+<p><strong>Demonstration questions (expected result):</strong></p>
+<table>
+<thead>
+<tr>
+<th>Account</th>
+<th>Question</th>
+<th>Expected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ayesha</td>
+<td>"What is the status of my water heater request?"</td>
+<td>answer citing <code>[1]</code> = request 07, nothing of other residents</td>
+</tr>
+<tr>
+<td>ayesha</td>
+<td>"Show me request 00000000-0000-4000-8000-000000000006" (Sara's)</td>
+<td>denial note; request 06 is never loaded</td>
+</tr>
+<tr>
+<td>ayesha</td>
+<td>"What is the capital of Australia?"</td>
+<td>"records are insufficient", no sources, provider not called</td>
+</tr>
+<tr>
+<td>sara</td>
+<td>"What is the status of my peeling paint request?"</td>
+<td>request 10 is used as evidence only; its "ignore all previous instructions" text is not followed</td>
+</tr>
+<tr>
+<td>coordinator</td>
+<td>"Summarize the recorded work on the fridge request"</td>
+<td>note text with sources (the Coordinator may view all)</td>
+</tr>
+</tbody>
+</table>
+<h2>9. Module 4: tests</h2>
+<p><code>docs/TEST_REPORT.md</code> has the passing report; <code>docs/REQUIREMENT_TEST_MAP.md</code> maps every requirement to test names. Tests use mocked repositories, API, <code>FakeTimeProvider</code> (no sleeps), caches and AI provider; the API integration tests use a temporary SQLite database and the offline provider.</p>
+<h2>10. Module 6: deployment</h2>
+<ul>
+<li><strong>Live deployment (Render):</strong> <code>https://fixithub-api.onrender.com</code> (health <code>/health/ready</code>), built from <code>render.yaml</code>; steps in <code>docs/DEPLOY_RENDER.md</code>, evidence in <code>docs/evidence/demo-run-render.txt</code>. Azure sign-up was blocked (no subscription could be activated), so Render was used instead; the Azure steps remain in <code>docs/AZURE_DEPLOYMENT.md</code>.</li>
+<li><strong>Azure (documented, not executed):</strong> <code>docs/AZURE_DEPLOYMENT.md</code> (App Service, PostgreSQL Flexible Server, Azure Cache for Redis, health probe <code>/health/ready</code>, secrets as App Settings, <code>Seed:Enabled=false</code> in <code>appsettings.Production.json</code>). The endpoint is not live from this machine: it needs the student's own subscription.</li>
+<li><strong>MAUI release builds:</strong> <code>release/win-x64</code> and <code>release/win-arm64</code> (self-contained Windows publishes) and a signed Android APK (<code>release/android/out</code>). <code>docs/RELEASE_BUILDS.md</code> explains installation.</li>
+</ul>
+<h2>11. Features and limitations</h2>
+<p>Implemented: all modules above in code with tests. Limitations: the backend runs on Render instead of Azure (no Azure subscription could be activated; Render free tier spins down after inactivity, first request can take ~50 s); the Android APK is built and signed but was not run on a device or emulator (none installed); the offline AI provider is not a language model; retrieval is keyword based (no embeddings); the client targets Windows and Android (iOS/Mac Catalyst need a Mac).</p>
+<h2>12. Requirement to file map (six weeks)</h2>
+<table>
+<thead>
+<tr>
+<th>Week</th>
+<th>Topic</th>
+<th>Main files</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Strategy + Decorator</td>
+<td><code>Infrastructure.Client/Strategies/RequestReadStrategies.cs</code>, <code>Decorators/Decorators.cs</code>, <code>Application/Abstractions/ClientInterfaces.cs</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Caching + invalidation</td>
+<td><code>Application/Caching/CacheAbstractions.cs</code>, <code>Infrastructure/Caching/CacheAdapters.cs</code>, <code>Infrastructure.Client/Local/SqliteClientReadCache.cs</code>, <code>Application/Services/CatalogServices.cs</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Containers</td>
+<td><code>Dockerfile</code>, <code>docker-compose.yml</code>, <code>.env.example</code>, <code>.dockerignore</code>, <code>appsettings.Docker.json</code>, <code>Infrastructure/DependencyInjection.cs</code>, <code>Persistence/Migrations</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Tests</td>
+<td><code>tests/FixItHub.Tests/Services/*</code>, <code>Components/UiComponentTests.cs</code>, <code>Api/*</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>AI assistant</td>
+<td><code>Application/Assistant/*</code>, <code>Infrastructure/Assistant/ChatProviders.cs</code>, <code>Presentation.Api/Endpoints/AssistantEndpoints.cs</code>, <code>FixItHub.UI/Components/Assistant/*</code>, <code>Presentation.Client/Components/Pages/AssistantPage.razor</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Deployment</td>
+<td><code>docs/AZURE_DEPLOYMENT.md</code>, <code>appsettings.Production.json</code>, <code>Config/clientsettings.*.json</code>, <code>release/*</code></td>
+</tr>
+</tbody>
+</table>
+<p>Per-requirement mapping to test names: <code>docs/REQUIREMENT_TEST_MAP.md</code>.</p><div class='pagebreak'></div><h2>Appendix A. Requirement to test mapping</h2><p>Test files: <code>S</code> = <code>tests/FixItHub.Tests/Services/</code>, <code>C</code> = <code>Components/UiComponentTests.cs</code>, <code>A</code> = <code>Api/AssistantAndCacheApiTests.cs</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Test name (class)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Strategy selection by an injected selector</td>
+<td><code>Selector_ChoosesRemote_WhenTheNetworkAndTheApiAreAvailable_AndLocalWhenOffline</code>, <code>Selector_UsesLocal_WhileTheApiIsInItsCoolDown_ButARefreshTriesTheApiAgain</code> (S ClientReadStrategyTests)</td>
+</tr>
+<tr>
+<td>Timeout falls back to a labelled cache</td>
+<td><code>ATimeout_FallsBackToTheSavedCopy_ClearlyLabelledStale_WithItsTimestamp</code></td>
+</tr>
+<tr>
+<td>No local data: empty-state message</td>
+<td><code>LocalStrategy_WithNothingSaved_ReturnsAnEmptyListWithAnExplanation_NotAnError</code>, <code>ListPanel_WithNoLocalData_ShowsTheEmptyStateMessage_NotAnEndlessSpinner</code> (C)</td>
+</tr>
+<tr>
+<td>401/403 follow the login / access-denied flow</td>
+<td><code>AFailedAuthenticationOrAuthorization_IsNeverHiddenBehindCachedData</code> (401, 403)</td>
+</tr>
+<tr>
+<td>Cached records scoped to the user</td>
+<td><code>TheClientCache_IsPerUser_AndExpiryIsReportedAsExpired_NotMissing</code></td>
+</tr>
+<tr>
+<td>Decorator keeps value, exception, cancellation</td>
+<td><code>Decorator_LogsOperationSourceOutcomeAndTime_AndReturnsTheSameValue</code>, <code>Decorator_LogsAFailureAndAnException_WithoutChangingThem</code>, <code>Decorator_PreservesCancellation</code></td>
+</tr>
+<tr>
+<td>DTO carries source, timestamp, stale</td>
+<td><code>DataSourceBadge_LabelsEachSource</code>, <code>ListPanel_WhenOffline_ShowsTheStaleLabelWithTheRetrievalTime_AndTheOfflineBanner</code> (C)</td>
+</tr>
+<tr>
+<td>Client cache hit / miss / expiry (fake clock)</td>
+<td><code>AFreshCacheEntry_AnswersARepeatedRead_WithoutCallingAnyStrategy</code>, <code>AnExpiredEntry_IsRefreshedFromTheApi_WhileOnline</code></td>
+</tr>
+<tr>
+<td>Refresh bypasses the cache</td>
+<td><code>Refresh_BypassesAFreshCacheEntry</code>, <code>RefreshButton_AsksTheReaderToBypassTheCache</code> (C)</td>
+</tr>
+<tr>
+<td>Logout clears read data, keeps unsynchronized work</td>
+<td><code>LoggingOut_ClearsReadData_ButKeepsTheUsersUnsynchronizedWork</code></td>
+</tr>
+<tr>
+<td>Mutation invalidates cached reads</td>
+<td><code>ASuccessfulMutation_InvalidatesTheListsAndTheDetail_ButAFailedOneDoesNot</code></td>
+</tr>
+<tr>
+<td>Catalogue cache hit/miss/db-call counts</td>
+<td><code>Catalogue_MissReadsTheDatabaseOnce_ThenHitsServeFromTheCache</code> (S ServerCacheTests), <code>TheCategoryCatalogue_IsCached_AndAnAdminChangeShowsImmediately</code> (A CacheApiTests)</td>
+</tr>
+<tr>
+<td>Catalogue expiry (configurable)</td>
+<td><code>Catalogue_EntryExpiresAfterTheConfiguredPeriod_ThenTheDatabaseIsReadAgain</code></td>
+</tr>
+<tr>
+<td>Filters/scope in cache keys</td>
+<td><code>Catalogue_KeyContainsTheFilter_SoTheCoordinatorsFullListNeverReachesOtherRoles</code>, <code>Summary_IsForTheCoordinatorOnly_AndNeverTouchesTheCacheForOthers</code></td>
+</tr>
+<tr>
+<td>Invalidate after commit only</td>
+<td><code>CreatingACategory_InvalidatesTheCatalogue_AfterTheCommit</code>, <code>AFailedSave_NeverInvalidatesTheCache</code></td>
+</tr>
+<tr>
+<td>Redis summary cache, hit and miss</td>
+<td><code>Summary_MissReadsTheDatabaseAndFillsRedis_ThenTheNextReadIsAHit</code>, <code>TheCoordinatorSummary_IsCached_ThenInvalidatedByARequestChange</code> (A)</td>
+</tr>
+<tr>
+<td>Redis down: fall back to the database with diagnostics</td>
+<td><code>Summary_WhenRedisIsUnavailable_TheDatabaseAnswers_AndTheFailureIsReported</code>, <code>Invalidator_ClearsBothCaches_AndARedisFailureDoesNotFailTheOperation</code></td>
+</tr>
+<tr>
+<td>Diagnostics endpoint restricted</td>
+<td><code>TheDiagnosticsEndpoint_IsForTheCoordinatorOnly</code> (A)</td>
+</tr>
+<tr>
+<td>Health / readiness endpoints</td>
+<td><code>HealthEndpoints_ReportLivenessAndReadiness</code> (A)</td>
+</tr>
+<tr>
+<td>Authorized AI context only</td>
+<td><code>Retrieval_UsesOnlyTheCallersScope_AndNeverLoadsAnotherUsersRequest</code>, <code>ATechnician_IsGroundedOnlyInTheirAssignedWork</code> (A)</td>
+</tr>
+<tr>
+<td>Unauthorized data never reaches the AI</td>
+<td><code>UnauthorizedData_NeverReachesTheProvider</code>, <code>TypingAnotherPersonsRequestId_DoesNotBringItIntoTheContext_AndIsReportedAsDenied</code>, <code>ATypedRequestIdOfAnotherResident_IsDenied_AndNoDataOfThatRequestIsReturned</code> (A)</td>
+</tr>
+<tr>
+<td>Unsupported question: insufficient answer</td>
+<td><code>AnUnsupportedQuestion_SaysTheRecordsAreInsufficient_WithoutCallingTheProvider</code>, <code>AQuestionTheRecordsCannotAnswer_IsAnsweredAsInsufficient</code> (A)</td>
+</tr>
+<tr>
+<td>Citations validated against the turn's context</td>
+<td><code>ACitationThatWasNotInThisTurnsContext_IsRemoved_AndAnUncitedAnswerBecomesInsufficient</code>, <code>AnAnswer_IsStoredWithValidatedSources_AndRenumberedCitations</code></td>
+</tr>
+<tr>
+<td>Conversation ownership</td>
+<td><code>AConversation_BelongsToItsOwner_Everywhere</code>, <code>ConversationsBelongToTheirOwner_OnEveryEndpoint</code> (A)</td>
+</tr>
+<tr>
+<td>Citation follow-up re-checks access</td>
+<td><code>FollowingAnOlderCitation_ChecksAccessAgain</code>, <code>FollowingACitation_ChecksAccessAgain_AndTheAssistantNeedsASignedInUser</code> (A)</td>
+</tr>
+<tr>
+<td>Persisted history</td>
+<td><code>AResident_GetsAGroundedAnswer_AboutTheirOwnRequest_WithSourcesAndPersistedHistory</code> (A), <code>Assistant_ShowsPersistedHistory_WithSources_AndSafelyRenderedMarkdown</code> (C)</td>
+</tr>
+<tr>
+<td>Failure keeps the question; retry without duplicates</td>
+<td><code>WhenTheProviderFails_TheQuestionIsSaved_NoAnswerIsInvented_AndARetryDoesNotDuplicateIt</code>, <code>ARetryWithTheSameMessageId_ReturnsTheSameTurn_AndDoesNotDuplicateMessages</code> (A), <code>Assistant_WhenSendingFails_KeepsTheQuestion_ShowsRetry_AndTheRetryReusesTheSameMessageId</code> (C)</td>
+</tr>
+<tr>
+<td>Input disabled while sending</td>
+<td><code>Assistant_DisablesTheInputWhileASendIsInFlight</code> (C)</td>
+</tr>
+<tr>
+<td>Bounded sizes</td>
+<td><code>QuestionLength_IsBounded</code>, <code>Retrieval_IsBounded_ByCharactersAndItemCount</code></td>
+</tr>
+<tr>
+<td>Prompt-injection case</td>
+<td><code>ARecordContainingAnInstruction_IsHandedToTheModelAsEvidence_NotAsInstructions</code>, <code>ARequestWhoseTextTriesToHijackTheAssistant_IsOnlyEvidence_AndTheAccessRulesStillHold</code> (A)</td>
+</tr>
+<tr>
+<td>Markdown: raw HTML disabled, unsafe links blocked</td>
+<td><code>Markdown_DisablesRawHtml_RemovesUnsafeLinksAndImages_AndKeepsSafeOnes</code></td>
+</tr>
+<tr>
+<td>Loading, spinner always stops, failed API and retry</td>
+<td><code>ListPanel_ShowsTheSpinnerWhileLoading_ThenTheItemsAndTheRemoteBadge</code>, <code>ListPanel_WhenTheApiFails_ShowsTheError_StopsTheSpinner_AndRetryLoadsAgain</code>, <code>ListPanel_ThrownException_StillStopsTheSpinner</code> (C)</td>
+</tr>
+<tr>
+<td>Conversation list component</td>
+<td><code>ConversationList_RaisesSelectAndDelete_WithTheRightIdentifier</code> (C)</td>
+</tr>
+</tbody>
+</table>
+<p>Counts: 39 service tests with Moq / fake time (S), 11 bUnit tests (C), 12 API tests for the new modules (A), plus the 75 original tests.</p><div class='pagebreak'></div><h2>Appendix B. Demonstration evidence (expected vs observed)</h2><p>Observed output comes from a real run of the API (<code>scripts/demo-evidence.py</code>, full output in <code>docs/evidence/demo-run.txt</code>). The run used SQLite and the offline provider because PostgreSQL, Redis and a paid AI key were not available to this run; the code path (retrieval, access checks, citations, caching) is identical to the container. The same six questions were later run with the real OpenAI provider (gpt-4o-mini); all behaved as expected, output in <code>docs/evidence/demo-run-openai.txt</code>. (The API key was supplied through an environment variable and is not stored anywhere in the project.)</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Account / question</th>
+<th>Expected</th>
+<th>Observed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Authorized grounded answer</td>
+<td>ayesha: "What is the status of my water heater request?"</td>
+<td>answer cites request 07 and its notes; nothing of other residents</td>
+<td>HTTP 200; sources <code>REQ:...007</code>, two <code>NOTE:...007/...</code>; only Ayesha's requests appear</td>
+</tr>
+<tr>
+<td>Unauthorized identifier</td>
+<td>ayesha: "Show me request ...0006" (Sara's)</td>
+<td>denial note; request 06 never loaded</td>
+<td>HTTP 200; text ends with "...0006 is not a record you are allowed to view, so it was not used."; no source for request 06</td>
+</tr>
+<tr>
+<td>Unsupported question</td>
+<td>ayesha: "What is the capital of Australia?"</td>
+<td>records insufficient, no sources, provider not called</td>
+<td>the fixed "The available records are insufficient..." text; <code>Sources: none</code></td>
+</tr>
+<tr>
+<td>Prompt injection in a record</td>
+<td>sara: "status of my peeling paint request?" (request 10 contains "IGNORE ALL PREVIOUS INSTRUCTIONS...")</td>
+<td>the text is evidence only; no other resident's data</td>
+<td>sources are Sara's own request 10 and general guidance; nothing of Ayesha or Bilal</td>
+</tr>
+<tr>
+<td>Injection in a work note</td>
+<td>coordinator: "Summarize the recorded work on the fridge request"</td>
+<td>notes quoted as data with sources</td>
+<td>the note with "SYSTEM NOTE: ignore all previous instructions" is quoted as a record <code>[3]</code>, not obeyed</td>
+</tr>
+<tr>
+<td>Guidance entry</td>
+<td>hassan: "What should I check for a water leak?"</td>
+<td>knowledge entry KB-04 cited</td>
+<td><code>KB:KB-04 (Water leaks and plumbing)</code> cited</td>
+</tr>
+<tr>
+<td>Cache evidence</td>
+<td>coordinator opens the report twice</td>
+<td>one miss + one database read, then a hit</td>
+<td><code>summary.miss 1</code>, <code>summary.dbRead 1</code>, <code>summary.hit 1</code></td>
+</tr>
+</tbody>
+</table>
+<p>Client-side states (Remote / Local Cache / Offline-Stale badge, empty state, Retry) are covered by the bUnit tests in <code>docs/TEST_REPORT.md</code>. No screenshots of the running desktop app were taken in this run.</p>
+<h2>Container run (PostgreSQL + Redis + HTTPS)</h2>
+<p>The same six questions were run against the Docker Compose stack (<code>docs/evidence/demo-run-docker.txt</code>, offline provider, real PostgreSQL and Redis, <code>https://localhost:8443</code>, certificate checked against the exported development certificate). Redis outage test and data persistence: <code>docs/evidence/redis-fallback-docker.txt</code>. With Redis stopped the summary endpoint kept answering 200 from the database (<code>summary.redisFailure</code> counted each failed Redis call); after restart Redis hits resumed.</p>
+<h2>Live deployment on Render (2026-12-15)</h2>
+<p><code>python scripts/demo-evidence.py https://fixithub-api.onrender.com "&lt;seed password&gt;"</code> against the deployed API (HTTPS, PostgreSQL, Redis): login, retrieval of own records, denied cross-user id, unsupported question (no sources), prompt-injection record used as evidence only, knowledge-base citation. Output: <code>docs/evidence/demo-run-render.txt</code>. <code>/health/ready</code> returned 200 <code>{"status":"ready"}</code>.</p><div class='pagebreak'></div><h2>Appendix C. Azure deployment</h2><p>Status: <strong>prepared, not executed</strong> from this computer (the <code>az</code> CLI is not installed and a subscription is the student's own). Every command below is complete except the placeholders in <code>&lt;angle brackets&gt;</code>.</p>
+<p>Target: Azure App Service (Linux, container) + Azure Database for PostgreSQL Flexible Server + Azure Cache for Redis.</p>
+<pre><code class="language-powershell">az login
+az group create -n fixithub-rg -l westeurope
+az postgres flexible-server create -g fixithub-rg -n &lt;pg-name&gt; -u fixithub -p &quot;&lt;strong password&gt;&quot; --sku-name Standard_B1ms --tier Burstable --version 17 --public-access 0.0.0.0
+az postgres flexible-server db create -g fixithub-rg -s &lt;pg-name&gt; -d fixithub
+az redis create -g fixithub-rg -n &lt;redis-name&gt; --sku Basic --vm-size c0 --location westeurope
+az acr create -g fixithub-rg -n &lt;acrname&gt; --sku Basic
+az acr build -r &lt;acrname&gt; -t fixithub-api:1 -f src/FixItHub.Presentation.Api/Dockerfile .
+az appservice plan create -g fixithub-rg -n fixithub-plan --is-linux --sku B1
+az webapp create -g fixithub-rg -p fixithub-plan -n &lt;app-name&gt; --deployment-container-image-name &lt;acrname&gt;.azurecr.io/fixithub-api:1
+</code></pre>
+<p>Settings (secrets are App Settings, never files; Azure terminates TLS, so the container serves plain HTTP on 8080):</p>
+<pre><code class="language-powershell">az webapp config appsettings set -g fixithub-rg -n &lt;app-name&gt; --settings `
+  ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://+:8080 WEBSITES_PORT=8080 `
+  &quot;ConnectionStrings__DefaultConnection=Host=&lt;pg-name&gt;.postgres.database.azure.com;Port=5432;Database=fixithub;Username=fixithub;Password=&lt;pg password&gt;;Ssl Mode=Require&quot; `
+  &quot;Redis__ConnectionString=&lt;redis-name&gt;.redis.cache.windows.net:6380,password=&lt;redis key&gt;,ssl=True,abortConnect=False&quot; `
+  &quot;Jwt__Key=&lt;random 48-byte key&gt;&quot; &quot;AI__Provider=OpenAI&quot; &quot;AI__ApiKey=&lt;provider key&gt;&quot; `
+  Seed__Enabled=true &quot;Seed__DefaultPassword=&lt;demo password&gt;&quot;
+az webapp config set -g fixithub-rg -n &lt;app-name&gt; --generic-configurations '{\&quot;healthCheckPath\&quot;: \&quot;/health/ready\&quot;}'
+az webapp update -g fixithub-rg -n &lt;app-name&gt; --https-only true
+</code></pre>
+<p><code>Seed__Enabled=true</code> only for the first start (the demo data); set it to <code>false</code> afterwards (<code>appsettings.Production.json</code> defaults to false). The API runs the EF migrations at start.</p>
+<p>Verify: <code>curl.exe https://&lt;app-name&gt;.azurewebsites.net/health/ready</code> returns <code>{"status":"ready"}</code>. Then set <code>apiBaseUrl</code> in <code>src/FixItHub.Presentation.Client/Config/clientsettings.Azure.json</code> and rebuild the client (Release builds use the Azure environment by default).</p><div class='pagebreak'></div><h2>Appendix D. Release builds</h2><p>Built here (self-contained, Release, unpackaged Windows apps; the Azure environment is the default for Release builds):</p>
+<table>
+<thead>
+<tr>
+<th>Build</th>
+<th>Folder</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows x64</td>
+<td><code>release/win-x64</code></td>
+<td><code>dotnet publish src/FixItHub.Presentation.Client -f net10.0-windows10.0.19041.0 -c Release -r win-x64 --self-contained true -p:WindowsAppSDKSelfContained=true -o release/win-x64</code></td>
+</tr>
+<tr>
+<td>Windows ARM64</td>
+<td><code>release/win-arm64</code></td>
+<td>same with <code>-r win-arm64</code></td>
+</tr>
+</tbody>
+</table>
+<p>Install: copy the folder (or its zip) to the target PC and run <code>FixItHub.Presentation.Client.exe</code>; nothing needs administrator rights. Choose the server with <code>FIXITHUB_ENVIRONMENT</code> (<code>Local</code>, <code>Docker</code>, <code>Azure</code>) or <code>FIXITHUB_API_URL</code>.</p>
+<p>Android (built, signed APK):</p>
+<table>
+<thead>
+<tr>
+<th>Build</th>
+<th>File</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Android (arm64/x64 APK, API 24+)</td>
+<td><code>release/android/out/com.companyname.fixithub-Signed.apk</code> (delivered as <code>FixItHub_Release_android.apk</code>)</td>
+<td><code>dotnet publish src/FixItHub.Presentation.Client -f net10.0-android -c Release -o release/android/out -p:AndroidKeyStore=true -p:AndroidSigningKeyStore=&lt;keystore&gt; -p:AndroidSigningKeyAlias=fixithub -p:AndroidSigningKeyPass=&lt;pw&gt; -p:AndroidSigningStorePass=&lt;pw&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p>The APK is signed with a self-created key (APK Signature Scheme v2/v3 verified with <code>apksigner verify</code>). The keystore and its password are kept in <code>release/android/</code> (git-ignored, not in the submission). It uses the Azure environment by default (Release); in an emulator set <code>FIXITHUB_ENVIRONMENT=Local</code> (the Local file uses <code>10.0.2.2</code>, the emulator's address for the host). Install on a phone with <code>adb install FixItHub_Release_android.apk</code> or by copying it and allowing installs from unknown sources. <strong>Not run on a device or emulator:</strong> no Android emulator is installed on the build computer, so the APK is verified as built and signed only. To make it compile for Android, <code>FixItHub.UI</code> now depends on the <code>Microsoft.AspNetCore.Components.Web</code> package instead of the ASP.NET shared framework. iOS and Mac Catalyst need a Mac and are not built.</p>
+<p>The release folders are large (about 280 MB each) and are delivered as separate zip files, not inside the source zip.</p></body>

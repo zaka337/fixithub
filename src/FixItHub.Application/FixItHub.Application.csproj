@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Application: DTOs, use-case services and the interfaces (repositories, unit of work, identity, caches, AI provider) that Infrastructure implements. -->
+  <ItemGroup>
+    <ProjectReference Include="..\FixItHub.Domain\FixItHub.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

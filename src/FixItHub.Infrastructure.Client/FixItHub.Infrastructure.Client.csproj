@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Client-side infrastructure: HTTP API clients, the token-refresh DelegatingHandler, and the local SQLite cache and sync queue.
+       It is a plain net10.0 library (no MAUI), so its logic can be unit-tested. The MAUI app only supplies platform pieces
+       (SecureStorage, connectivity, native pages). -->
+  <ItemGroup>
+    <ProjectReference Include="..\FixItHub.Application\FixItHub.Application.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+  </ItemGroup>
+</Project>

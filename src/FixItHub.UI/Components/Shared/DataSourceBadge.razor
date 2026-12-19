@@ -1,0 +1,34 @@
+@* Shows where the data on screen came from: Remote (fresh from the API), Local Cache (saved on this device, still fresh) or Offline / Stale (saved copy), with the retrieval time. *@
+<span class="data-source-badge @CssClass" id="data-source-badge" data-source="@Source" role="status">
+    <span class="dsb-label">@Label</span>
+    @if (RetrievedAtUtc is { } at)
+    {
+        <span class="dsb-time">retrieved @at.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</span>
+    }
+    @if (IsStale)
+    {
+        <span class="dsb-stale">stale</span>
+    }
+</span>
+
+@code {
+    [Parameter] public DataSource Source { get; set; }
+
+    [Parameter] public DateTime? RetrievedAtUtc { get; set; }
+
+    [Parameter] public bool IsStale { get; set; }
+
+    private string Label => Source switch
+    {
+        DataSource.Remote => "Remote",
+        DataSource.LocalCache => "Local Cache",
+        _ => "Offline / Stale",
+    };
+
+    private string CssClass => Source switch
+    {
+        DataSource.Remote => "dsb-remote",
+        DataSource.LocalCache => "dsb-local",
+        _ => "dsb-offline",
+    };
+}

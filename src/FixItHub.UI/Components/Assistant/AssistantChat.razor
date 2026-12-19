@@ -1,0 +1,195 @@
+@inject IAssistantApiClient Assistant
+
+@* The chat. A question is sent to the application API (never to the AI provider). While sending, the box is disabled and a status is shown.
+   If the call fails, the question STAYS in the box, an error is shown and Retry sends the same turn again with the SAME client message id, so
+   the server never stores it twice. *@
+<div class="assistant-chat" id="assistant-chat">
+    <AlertBox Message="@loadError" Type="danger" />
+
+    @if (loadingHistory)
+    {
+        <LoadingSpinner IsLoading="true" Text="Loading the conversation..." />
+    }
+    else
+    {
+        <div class="chat-log" id="chat-log" aria-live="polite">
+            @if (messages.Count == 0 && pendingQuestion is null)
+            {
+                <EmptyState Title="Ask about your requests" Message="For example: what is the status of my plumbing request? Answers come only from records you are allowed to view." />
+            }
+
+            @foreach (var message in messages)
+            {
+                <ChatMessage Message="message" OnOpenSource="OpenSourceAsync" />
+            }
+
+            @if (pendingQuestion is not null)
+            {
+                <div class="chat-message chat-user chat-pending" data-role="pending">
+                    <div class="chat-who">You</div>
+                    <div class="chat-text">@pendingQuestion</div>
+                </div>
+            }
+
+            @if (sending)
+            {
+                <div class="chat-sending" role="status" id="chat-sending">The assistant is working on it...</div>
+            }
+        </div>
+
+        <AlertBox Message="@sendError" Type="danger" />
+        @if (openedSource is not null)
+        {
+            <div class="card-lite source-detail" id="source-detail">
+                <strong>@openedSource.Title</strong> <span class="source-kind">@openedSource.Kind</span>
+                <p class="mb-1">@openedSource.Text</p>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => openedSource = null">Close</button>
+            </div>
+        }
+
+        <form class="chat-input" @onsubmit="SendAsync" @onsubmit:preventDefault>
+            <textarea id="question-box" class="form-control" rows="2" maxlength="@MaxLength" placeholder="Ask a question about your maintenance requests"
+                      disabled="@sending" @bind="question" @bind:event="oninput"></textarea>
+            <div class="d-flex gap-2 mt-2 align-items-center">
+                <button type="submit" class="btn btn-primary" id="send-button" disabled="@(sending || string.IsNullOrWhiteSpace(question))">Send</button>
+                @if (sendError is not null && pendingQuestion is not null)
+                {
+                    <button type="button" class="btn btn-outline-primary" id="retry-button" disabled="@sending" @onclick="RetryAsync">Retry</button>
+                }
+                <small class="text-muted ms-auto">@question.Length / @MaxLength</small>
+            </div>
+        </form>
+    }
+</div>
+
+@code {
+    private const int MaxLength = 500;
+    private readonly List<ChatMessageDto> messages = [];
+    private string question = "";
+    private string? pendingQuestion, sendError, loadError;
+    private Guid pendingMessageId;
+    private Guid? activeConversationId;
+    private bool sending, loadingHistory;
+    private SourceDetailDto? openedSource;
+
+    [Parameter] public Guid? ConversationId { get; set; }
+
+    /// <summary>Raised after a NEW conversation was created by the first question, so the page can navigate to its address.</summary>
+    [Parameter] public EventCallback<Guid> OnConversationCreated { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ConversationId == activeConversationId && (loadedFor == ConversationId || ConversationId is null))
+        {
+            return;
+        }
+
+        activeConversationId = ConversationId;
+        messages.Clear();
+        loadError = sendError = null;
+        pendingQuestion = null;
+        question = "";
+        if (ConversationId is not { } id)
+        {
+            loadedFor = null;
+            return;
+        }
+
+        loadingHistory = true;
+        try
+        {
+            var result = await Assistant.GetConversationAsync(id);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                messages.AddRange(result.Value.Messages);
+            }
+            else
+            {
+                loadError = result.StatusCode == 404 ? "That conversation was not found." : result.Message;
+            }
+        }
+        finally
+        {
+            loadingHistory = false;
+            loadedFor = id;
+        }
+    }
+
+    private Guid? loadedFor;
+
+    private async Task SendAsync()
+    {
+        if (sending || string.IsNullOrWhiteSpace(question))
+        {
+            return;
+        }
+
+        pendingQuestion = question.Trim();
+        pendingMessageId = Guid.NewGuid(); // one id per NEW question; a retry reuses it
+        sendError = null;
+        await SubmitAsync();
+    }
+
+    private Task RetryAsync() => sending || pendingQuestion is null ? Task.CompletedTask : SubmitAsync();
+
+    private async Task SubmitAsync()
+    {
+        sending = true;
+        sendError = null;
+        StateHasChanged();
+        try
+        {
+            if (activeConversationId is null)
+            {
+                var created = await Assistant.CreateConversationAsync();
+                if (!created.IsSuccess || created.Value is null)
+                {
+                    sendError = created.Message;
+                    return;
+                }
+
+                activeConversationId = created.Value.Id;
+                loadedFor = created.Value.Id; // the history is empty, nothing to load
+            }
+
+            var answer = await Assistant.AskAsync(activeConversationId.Value, new AskInput(pendingMessageId, pendingQuestion!));
+            if (answer.IsSuccess && answer.Value is not null)
+            {
+                if (messages.All(m => m.Id != answer.Value.UserMessage.Id))
+                {
+                    messages.Add(answer.Value.UserMessage);
+                }
+
+                messages.Add(answer.Value.Assistant);
+                pendingQuestion = null;
+                question = "";
+                if (ConversationId is null)
+                {
+                    await OnConversationCreated.InvokeAsync(activeConversationId.Value);
+                }
+            }
+            else
+            {
+                sendError = answer.Message; // the question stays in pendingQuestion and in the box
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            sendError = "The assistant could not be reached. " + ex.Message;
+        }
+        finally
+        {
+            sending = false; // the box and the buttons always recover
+        }
+    }
+
+    private async Task OpenSourceAsync(SourceRefDto source)
+    {
+        var result = await Assistant.OpenSourceAsync(source.Id);
+        openedSource = result.IsSuccess ? result.Value : null;
+        if (!result.IsSuccess)
+        {
+            sendError = result.StatusCode == 403 ? "You no longer have access to that record." : result.Message;
+        }
+    }
+}

@@ -1,0 +1,93 @@
+@page "/register"
+@layout AuthLayout
+@inject IAuthApiClient Auth
+@inject NavigationManager Nav
+
+<PageTitle>Register - FixItHub</PageTitle>
+
+<div class="auth-card">
+    <BrandMark Href="login" />
+    <p class="eyebrow mb-2">Residents</p>
+    <h1>Create an account</h1>
+    <p class="lead-muted">Public registration creates a <strong>Resident</strong> account. Technicians and the Coordinator are set up by the administrator.</p>
+
+    <AlertBox Message="@error" Type="danger" />
+
+    <form @onsubmit="SubmitAsync">
+        <div class="field">
+            <label class="form-label" for="reg-name">Name</label>
+            <input id="reg-name" class="form-control" placeholder="Your full name" @bind="displayName" />
+        </div>
+        <div class="field">
+            <label class="form-label" for="reg-email">Email</label>
+            <input id="reg-email" type="email" class="form-control" placeholder="you@example.com" @bind="email" autocomplete="username" />
+        </div>
+        <div class="field">
+            <label class="form-label" for="reg-password">Password</label>
+            <div class="pw-wrap">
+                <input id="reg-password" type="@(showPassword ? "text" : "password")" class="form-control" @bind="password" autocomplete="new-password" />
+                <button type="button" class="pw-toggle" aria-label="@(showPassword ? "Hide password" : "Show password")" @onclick="() => showPassword = !showPassword"><Icon Name="@(showPassword ? "eye-off" : "eye")" Size="18" /></button>
+            </div>
+            <div class="form-text mt-1">At least 8 characters with an upper case letter, a lower case letter, a digit and a symbol.</div>
+        </div>
+        <div class="field">
+            <label class="form-label" for="reg-confirm">Confirm password</label>
+            <input id="reg-confirm" type="@(showPassword ? "text" : "password")" class="form-control @(confirm.Length > 0 && confirm != password ? "invalid" : "")" @bind="confirm" @bind:event="oninput" autocomplete="new-password" />
+            @if (confirm.Length > 0 && confirm != password)
+            {
+                <div class="validation-message mt-1">The passwords do not match yet.</div>
+            }
+        </div>
+        <button type="submit" class="btn btn-primary w-100" id="register-submit" disabled="@busy">
+            @if (busy) { <Icon Name="sync" Size="16" Class="spin" /> }
+            @(busy ? "Creating account..." : "Register")
+        </button>
+    </form>
+
+    <p class="auth-alt">Already registered? <a href="login">Log in</a></p>
+</div>
+
+@code {
+    private string displayName = "";
+    private string email = "";
+    private string password = "";
+    private string confirm = "";
+    private string? error;
+    private bool busy;
+    private bool showPassword;
+
+    private async Task SubmitAsync()
+    {
+        if (busy) return;
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+        {
+            error = "Email and password are required.";
+            return;
+        }
+
+        if (password != confirm)
+        {
+            error = "The passwords do not match.";
+            return;
+        }
+
+        busy = true;
+        error = null;
+        try
+        {
+            var created = await Auth.RegisterAsync(email.Trim(), password, displayName);
+            if (!created.IsSuccess)
+            {
+                error = created.IsConnectionFailure ? "Registration needs the API. " + created.Message : $"{created.StatusCode}: {created.Message}";
+                return;
+            }
+
+            var login = await Auth.LoginAsync(email.Trim(), password);
+            Nav.NavigateTo(login.IsSuccess ? "dashboard" : "login", replace: true);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

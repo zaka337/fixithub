@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Test names use Method_Scenario_Expectation, which trips the underscore naming rule. -->
+    <NoWarn>$(NoWarn);CA1707;CA1861;CA1515</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Moq" />
+    <PackageReference Include="bunit" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FixItHub.Domain\FixItHub.Domain.csproj" />
+    <ProjectReference Include="..\..\src\FixItHub.Application\FixItHub.Application.csproj" />
+    <ProjectReference Include="..\..\src\FixItHub.Infrastructure\FixItHub.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\FixItHub.Infrastructure.Client\FixItHub.Infrastructure.Client.csproj" />
+    <ProjectReference Include="..\..\src\FixItHub.Presentation.Api\FixItHub.Presentation.Api.csproj" />
+    <ProjectReference Include="..\..\src\FixItHub.UI\FixItHub.UI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

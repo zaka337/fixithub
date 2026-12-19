@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Domain: entities, enums and business rules. No references to any other project or to EF Core / ASP.NET. -->
+</Project>

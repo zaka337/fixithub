@@ -1,0 +1,34 @@
+@* Online state, pending count, last synchronization time and a "Sync Now" button. The parent runs the sync through the callback. *@
+<span class="sync-badge" id="sync-badge">
+    @if (IsOnline)
+    {
+        <span class="conn conn-online"><Icon Name="wifi" Size="13" />Online</span>
+    }
+    else
+    {
+        <span class="conn conn-offline" id="offline-chip"><Icon Name="wifi-off" Size="13" />Offline</span>
+    }
+    @if (PendingCount > 0)
+    {
+        <span class="pill pending-pill" id="pending-count">@PendingCount pending</span>
+    }
+    else
+    {
+        <span class="pill synced-pill" id="pending-count">0 pending</span>
+    }
+    <span class="when">Last synchronized: @(LastSyncedUtc is { } at ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "never")</span>
+    <button class="btn btn-sm btn-outline-primary" id="sync-now" disabled="@IsSyncing" @onclick="OnSyncNow"><Icon Name="sync" Size="14" Class="@(IsSyncing ? "spin" : null)" />@(IsSyncing ? "Syncing..." : "Sync Now")</button>
+</span>
+
+@code {
+    [Parameter] public int PendingCount { get; set; }
+
+    [Parameter] public DateTime? LastSyncedUtc { get; set; }
+
+    [Parameter] public bool IsSyncing { get; set; }
+
+    /// <summary>False when the device reports no network (the API can still be unreachable).</summary>
+    [Parameter] public bool IsOnline { get; set; } = true;
+
+    [Parameter] public EventCallback OnSyncNow { get; set; }
+}
